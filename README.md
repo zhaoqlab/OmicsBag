@@ -1,0 +1,1068 @@
+# OmicsBag
+
+OmicsBag selects features from single- and multi-omics data by aggregating regularized models across bootstrap samples. It returns a ranked feature table and a selected panel. Optional strategies incorporate omics block size, biological network evidence and out-of-bag (OOB) performance.
+
+## Recommended workflow
+
+For a first analysis, run the [RNA example](#select-features-from-your-own-rna-matrix) and inspect its ranked features and selected panel. Use the branches below when your study has paired assays, external biological evidence or a reason to weight bootstrap votes by predictive performance.
+
+```mermaid
+flowchart TD
+    A{"How many assays?"} -->|"One"| B["Align assay and clinical samples"]
+    A -->|"Several"| C["Align samples and prefix feature IDs"]
+    C --> D["Choose block weights"]
+    B --> E["Choose learner and optional feature priors"]
+    D --> E
+    E --> F["Fit bootstrap models"]
+    F --> G{"Aggregate selections"}
+    G -->|"Frequency"| H["Count selections"]
+    G -->|"OOB"| I["Weight votes by OOB performance"]
+    H --> J["Rank features and apply CEP, PST or PERT"]
+    I --> K["Rank features and apply CEP or PST"]
+    J --> L["Inspect and export the panel"]
+    K --> L
+```
+
+| Task | Go to |
+| --- | --- |
+| Run the packaged example or substitute your own CSVs | [Installation](#installation) · [Input tables](#example-inputs) · [First fit](#select-features-from-your-own-rna-matrix) |
+| Analyze paired RNA and protein | [Block integration and size prior](#combine-rna-and-protein-with-a-size-prior) · [Output example](#inspect-and-export-the-result) |
+| Change the model or outcome | [Alpha and lambda](#configure-the-learner) · [Continuous and survival outcomes](#continuous-and-survival-outcomes) |
+| Add external evidence | [Network priors](#network-priors) · [ID mapping](#map-assay-features-to-targets) · [Manual mixtures](#manual-source-mixtures) · [Custom tables](#custom-evidence-tables) · [Local snapshots](#local-snapshot-formats) |
+| Choose a voting or panel rule | [OOB aggregation](#oob-aggregation) · [CEP, PST and PERT](#choose-a-panel-rule) |
+| Repeat or compare fits | [Reproducibility](#reproducibility) · [Tutorials](#tutorials) |
+
+## Installation
+
+Use R 4.3 or later. The following commands target the GitHub release and build the HTML tutorials:
+
+```r
+install.packages(c("BiocManager", "remotes", "knitr", "rmarkdown"))
+BiocManager::install("SummarizedExperiment")
+remotes::install_github("likelet/OmicsBag", ref = "v1.0.0", build_vignettes = TRUE)
+```
+
+Building the tutorials requires Pandoc. The main package includes the example CSVs. For automatic human network priors, download the matching companion archive from the [v1.0.0 release](https://github.com/likelet/OmicsBag/releases/tag/v1.0.0) and run the following from its download directory:
+
+```r
+install.packages("OmicsBagNetworkData_1.0.0.tar.gz", repos = NULL, type = "source")
+```
+
+## Example inputs
+
+The package includes simulated measurements for 96 paired samples (48 in each response group). Both assay CSVs have features in rows and sample IDs in columns. The clinical CSV has one row per sample. Values and labels are synthetic. The tables preview the files used in the code below.
+
+**RNA expression** · 16 features · [Download rna.csv](inst/extdata/toy/rna.csv)
+
+| feature_id | S001 | S002 | S003 |
+| --- | --- | --- | --- |
+| TP53 | -1.302 | 2.53 | -0.375 |
+| MYC | 0.616 | 0.954 | -1.558 |
+| KRAS | 0.219 | -0.618 | 0.095 |
+
+**Protein abundance** · 4 features · [Download protein.csv](inst/extdata/toy/protein.csv)
+
+| feature_id | S001 | S002 | S003 |
+| --- | --- | --- | --- |
+| TP53 | -1.174 | -0.328 | -0.943 |
+| EGFR | -0.781 | 0.833 | 0.528 |
+| AKT1 | 0.437 | -0.535 | 0.899 |
+
+**Clinical outcomes after recoding** · [Download clinical.csv](inst/extdata/toy/clinical.csv)
+
+| sample_id | response |
+| --- | --- |
+| S001 | NR |
+| S002 | R |
+| S003 | NR |
+
+## Select features from your own RNA matrix
+
+Run the blocks in order. The example loads packaged CSVs and relabels their synthetic `case` and `control` groups as responder (`R`) and non-responder (`NR`). For your own data, set `example_dir` to the input directory and **omit the label translation** if your response column already contains `R` and `NR`. Use unique feature and sample identifiers and a numeric assay. Clinical rows are matched to assay columns by sample ID.
+
+```r
+library(OmicsBag)
+example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
+
+read_assay <- function(path) {
+  as.matrix(read.csv(path, row.names = 1, check.names = FALSE))
+}
+
+rna <- read_assay(file.path(example_dir, "rna.csv"))
+clinical <- read.csv(file.path(example_dir, "clinical.csv"), row.names = 1)
+
+# Translate the two labels in the bundled synthetic file.
+clinical$response <- unname(c(control = "NR", case = "R")[clinical$response])
+
+make_se <- function(assay, clinical) {
+  stopifnot(!anyDuplicated(colnames(assay)), all(colnames(assay) %in% rownames(clinical)))
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(expression = assay),
+    colData = clinical[colnames(assay), , drop = FALSE]
+  )
+}
+
+se <- make_se(rna, clinical)
+
+single <- OmicsBag(
+  se, outcome = "response", family = "binomial",
+  positive_class = "R", bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(single)
+```
+
+The reference run for these measurements selected `TP53`, `MYC` and `JAK1` (R 4.5.0, glmnet 4.1-10). The small bootstrap count keeps the tutorial quick. The software default is 1,000.
+
+For the ranked table, use `head(single$results[, c("feature", "frequency", "score")])`. For the selected panel, use `omicsbag_selected_features(single)`. Export either result as needed:
+
+```r
+write.csv(single$results, "rna_feature_ranking.csv", row.names = FALSE)
+writeLines(omicsbag_selected_features(single), "rna_selected_features.txt")
+```
+
+## Combine RNA and protein with a size prior
+
+Read the protein file and reuse the RNA and clinical data above. The block names in `list(RNA = ..., PROTEIN = ...)` supply the prefixes. Keep the original row names in the CSV files. The two TP53 measurements then have distinct IDs, `RNA::TP53` and `PROTEIN::TP53`.
+
+`integrate_omics_data()` accepts samples in rows, so transpose each assay on input. Here `sample_policy = "error"` requires matching sample sets. Transpose the integrated matrix back to features in rows for `SummarizedExperiment`.
+
+```r
+protein <- read_assay(file.path(example_dir, "protein.csv"))
+blocks <- integrate_omics_data(
+  list(RNA = t(rna), PROTEIN = t(protein)),
+  prefix_sep = "::", sample_policy = "error"
+)
+multi <- OmicsBag(
+  make_se(t(blocks$matrix), clinical), outcome = "response", family = "binomial",
+  positive_class = "R", omics_groups = blocks$omics_groups,
+  size_prior = "stabilized", bootstrap_replicates = 20, seed = 1
+)
+multi$settings$size_prior_block_weights
+```
+
+The stabilized prior uses the number of candidate features in each block. In this example it gives the smaller protein block a higher prior weight. To fit the same integrated data with ordinary penalties, use `size_prior = "none"`.
+
+| Block | Candidate features | Prior weight |
+| --- | ---: | ---: |
+| RNA | 16 | 0.9167 |
+| PROTEIN | 4 | 1.0833 |
+
+## Inspect and export the result
+
+```r
+head(multi$results[, c("feature", "frequency", "score")])
+selected <- omicsbag_selected_features(multi)
+writeLines(selected, "selected_features.txt")
+```
+
+The first six rows of the ranked table from the example are shown below. With the default frequency aggregation, `frequency` counts bootstrap fits selecting the feature and `score` equals that count. The table is a ranking; the selection rule determines the final panel.
+
+| feature | frequency | score |
+| --- | ---: | ---: |
+| RNA::TP53 | 20 | 20 |
+| RNA::MYC | 20 | 20 |
+| PROTEIN::TP53 | 20 | 20 |
+| PROTEIN::EGFR | 20 | 20 |
+| PROTEIN::AKT1 | 16 | 16 |
+| RNA::STAT3 | 12 | 12 |
+
+The exported `selected_features.txt` contains the 11 selected IDs, one per line:
+
+```text
+RNA::TP53
+RNA::MYC
+PROTEIN::TP53
+PROTEIN::EGFR
+PROTEIN::AKT1
+RNA::STAT3
+RNA::PIK3CA
+RNA::AKT1
+RNA::SMAD4
+RNA::PTEN
+RNA::JAK1
+```
+
+## Custom block names and weights
+
+The names in the `assays` list are user-defined block names. `RNA`, `PROT`,
+`METH`, and `RPPA` are conventional names, not mandatory names. The function
+adds the block name and `prefix_sep` to every feature, and returns the same
+block assignment in `blocks$omics_groups`.
+
+| User block name | Example output feature | Canonical network type |
+|---|---|---|
+| `RNA` | `RNA::TP53` | `RNA` |
+| `PROT` | `PROT::EGFR` | `PROTEIN` |
+| `RPPA` | `RPPA::AKT_pS473` | `PROTEIN` |
+| `METH` | `METH::cg00000165` | `METHYLATION` |
+| `transcriptome` | `transcriptome::TP53` | specify `RNA` explicitly |
+
+For example, if you name the two blocks `transcriptome` and `protein_panel`, supply `omics_type = c(transcriptome = "RNA", protein_panel = "PROTEIN")` when fitting a network prior. The size prior uses the block names from the input list. Each block needs one positive value for custom weighting. For the RNA and PROTEIN blocks above:
+
+```r
+custom_size <- OmicsBag(
+  make_se(t(blocks$matrix), clinical), outcome = "response", family = "binomial",
+  positive_class = "R", omics_groups = blocks$omics_groups,
+  size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5),
+  bootstrap_replicates = 20, seed = 1
+)
+custom_size$settings$size_prior_block_weights
+```
+
+For a third matched assay, add another named matrix, for example `METHYLATION = t(meth)`, in the input list. The default stabilized adjustment strength is `size_gamma = 0.25`.
+
+## Configure the learner
+
+The default learner uses LASSO (`alpha = 1`) and selects `lambda.min` by four-fold internal cross-validation. For Elastic Net, choose a fixed alpha between zero and one. The example uses five inner folds and the largest lambda within one standard error of the minimum cross-validation error. Alpha controls the L1/L2 penalty mixture. Feature and block priors control relative penalties across features.
+
+```r
+en <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = omicsbag_glmnet(alpha = 0.5, lambda_type = "lambda.1se"),
+  nfolds = 5, bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(en)
+```
+
+To select alpha on the training data before frequency aggregation, supply a grid:
+
+```r
+grid <- omicsbag_glmnet(
+  alpha_grid = c(0.25, 0.5, 1), alpha_selection = "cv.min",
+  lambda_type = "lambda.min"
+)
+grid_fit <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = grid, nfolds = 5, bootstrap_replicates = 20, seed = 1
+)
+```
+
+## Continuous and survival outcomes
+
+The following templates use the RNA matrix from the first fit and your own clinical files.
+
+### Continuous outcome
+
+For a continuous phenotype, add one numeric outcome column to the clinical
+table. Example `clinical_continuous.csv`:
+
+| sample_id | measurement |
+|---|---:|
+| S001 | 2.40 |
+| S002 | 5.10 |
+| S003 | 3.80 |
+| S004 | 6.20 |
+
+```r
+clinical_continuous <- read.csv("clinical_continuous.csv", row.names = 1,
+                                check.names = FALSE)
+clinical_continuous <- clinical_continuous[colnames(rna), , drop = FALSE]
+se_continuous <- SummarizedExperiment::SummarizedExperiment(
+  assays = list(expression = rna),
+  colData = clinical_continuous
+)
+```
+
+```r
+fit <- OmicsBag(
+  data = se_continuous,
+  outcome = "measurement",
+  family = "gaussian",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+### Cox survival analysis
+
+For Cox analysis, provide follow-up time and event status. `time` can be days,
+months, or years, but the unit must be consistent across all samples.
+
+| sample_id | time | status |
+|---|---:|---:|
+| S001 | 24.5 | 1 |
+| S002 | 13.2 | 0 |
+| S003 | 41.0 | 1 |
+| S004 | 18.7 | 0 |
+
+Here `status = 1` means that the event was observed and `status = 0` means
+right-censored follow-up.
+
+```r
+clinical_survival <- read.csv("clinical_survival.csv", row.names = 1,
+                              check.names = FALSE)
+clinical_survival <- clinical_survival[colnames(rna), , drop = FALSE]
+se_survival <- SummarizedExperiment::SummarizedExperiment(
+  assays = list(expression = rna),
+  colData = clinical_survival
+)
+```
+
+```r
+fit <- OmicsBag(
+  data = se_survival,
+  outcome = c("time", "status"),
+  family = "cox",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+## OOB aggregation
+
+The two rankings use the same bootstrap fits. Frequency counts selections. OOB aggregation weights each fit’s vote by its performance on samples left out of that draw. Choose `"raw"`, `"rank"` or `"shrink"` through `oob_weight_strategy`. OOB requires sampling with replacement, a fixed alpha and ungrouped inner folds. If all weights are zero, the package warns and returns the frequency result. In a combined fit, `both$oob` is then `NULL`. The per-draw AUC used here is a voting input. Estimate the predictive performance of a selected panel on held-out samples, repeating feature selection within each training split.
+
+```r
+both <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  aggregation = "both", oob_score_metric = "auc", oob_weight_strategy = "rank",
+  bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(both$frequency)
+if (!is.null(both$oob)) {
+  print(head(both$oob$results[, c("feature", "frequency", "score")]))
+  print(omicsbag_selected_features(both$oob))
+}
+```
+
+## Choose a panel rule
+
+| Rule | How the panel is selected | What to inspect |
+| --- | --- | --- |
+| CEP (default) | Finds an elbow in the ranked score curve. | Effective method and fallback reason if no elbow is retained. |
+| PST | Tests selection counts against a shared binomial null under frequency aggregation. | `pst_p_value` and `pst_p_adjust` in the result table. |
+| PERT | Repeats selection after permuting outcomes. Uses frequency aggregation. | Empirical `p_value` and adjusted `p_adjust` in the result table. |
+
+The first RNA example uses CEP. To apply PST or PERT to the same inputs:
+
+```r
+pst <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  selection_method = "PST", bootstrap_replicates = 20, seed = 1
+)
+head(pst$results[, c("feature", "pst_p_value", "pst_p_adjust")])
+
+pert <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  selection_method = "PERT", aggregation = "frequency",
+  bootstrap_replicates = 20, permutation_replicates = 100, seed = 1
+)
+omicsbag_selected_features(pert)
+```
+
+For an empty panel, inspect `single$status$inference`, `single$settings$selection_method_effective` and `single$settings$cutoff_fallback_reason`. For a combined fit, inspect these fields on the relevant branch. To take a fixed number of candidates, use `head(single$results$feature, 10)` for the first ten available rows of the ranking.
+
+OmicsBag uses the first assay in a `SummarizedExperiment` and calls `as.matrix()`. A sparse or delayed input can therefore require memory for a dense matrix.
+
+## Network priors
+
+| Mode | What it does | What the user provides |
+|---|---|---|
+| `none` | No network evidence | Nothing |
+| `auto` | Uses compatible bundled human resources | `OmicsBagNetworkData` |
+| `manual` | Uses selected built-in adapters and snapshots | Source names, weights, snapshots |
+| `custom` | Uses user-defined evidence tables | `omicsbag_custom_source()` objects |
+
+### Built-in source names
+
+`network_sources` accepts the following predefined adapter names:
+
+| Source name | Evidence type | Public automatic resource | Manual input |
+|---|---|---|---|
+| `STRING` | Protein/gene interaction | Yes, when `OmicsBagNetworkData` is installed | Optional local STRING snapshot |
+| `Reactome` | Pathway membership | Yes, when `OmicsBagNetworkData` is installed | Optional local Reactome snapshot |
+| `SIGNOR` | Signaling relationships | Yes, when `OmicsBagNetworkData` is installed | Optional local SIGNOR snapshot |
+| `KEGG` | Pathway membership | No public bundled snapshot | User-provided KEGG snapshot |
+| `TargetScan` | miRNA target score | No public bundled score snapshot | User-provided TargetScan snapshot |
+| `Hetionet` | Disease-specific network evidence | No automatic default | User-provided Hetionet snapshot and disease ID |
+
+These names select OmicsBag's built-in parsers and scoring adapters; they are
+not arbitrary database labels. A custom source name can also be selected in manual mode when defined in
+`custom_sources`. For a database with a different format or scoring model,
+use `network_prior = "custom"` and define it with
+`omicsbag_custom_source()`.
+
+### Automatic human resources
+
+| Omics type | Default sources |
+|---|---|
+| RNA | STRING, Reactome |
+| Protein/RPPA | STRING, SIGNOR, Reactome |
+| Phosphoprotein | SIGNOR, STRING |
+| Methylation | STRING, Reactome, when probe-to-gene mapping exists |
+| miRNA | No bundled automatic scoring; provide TargetScan manually |
+
+With the companion installed, check coverage on the same feature universe you will fit. RNA uses STRING and Reactome.
+
+```r
+pre <- network_preflight(rownames(rna), omics_type = "RNA", network_mode = "auto")
+pre$source_summary[, c("source", "coverage", "status", "effective_weight")]
+
+net <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "auto", omics_type = "RNA",
+  bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(net)
+```
+
+## Map assay features to targets
+
+The tables below illustrate the mapping schema. Use identifiers validated for your platform and annotation release.
+
+### Mapping-file contract
+
+Create a tab-delimited file called `feature_mapping.tsv`:
+
+| feature_id | omics_type | target_id | target_id_type |
+|---|---|---|---|
+| ENSG00000141510.17 | RNA | TP53 | symbol |
+| ENSG00000146648.15 | RNA | EGFR | symbol |
+| A05000 | PROTEIN | EGFR | symbol |
+| A02000 | PROTEIN | AKT1 | symbol |
+| probe_A | METHYLATION | TP53 | symbol |
+| probe_B | METHYLATION | TP53 | symbol |
+| hsa-miR-21-5p | MIRNA | miR-21 | targetscan_family |
+
+| Column | Meaning | Example |
+|---|---|---|
+| `feature_id` | Exact row name in the assay matrix | `A05000` |
+| `omics_type` | Assay type | `PROTEIN` |
+| `target_id` | Biological/network target | `EGFR` |
+| `target_id_type` | Identifier namespace | `symbol` |
+
+Required columns are `feature_id`, `omics_type`, and `target_id`.
+`target_id_type` is strongly recommended for reproducible analysis. Common
+values are `symbol`, `ensembl_gene`, `entrez`, `uniprot`,
+`methylation_probe`, `mature_name`, `targetscan_family`, and `raw`.
+
+### One-to-many mappings
+
+One feature may map to multiple genes. For example, a methylation probe can be
+represented by multiple rows:
+
+| feature_id | omics_type | target_id | target_id_type |
+|---|---|---|---|
+| probe_A | METHYLATION | TP53 | symbol |
+| probe_A | METHYLATION | MDM2 | symbol |
+
+OmicsBag keeps the one-to-many relationship, scores each target, and averages
+source evidence back to the original model feature. RPPA features remain
+separate even when they map to one gene:
+
+| feature_id | omics_type | target_id | target_id_type |
+|---|---|---|---|
+| AKT_pS473 | PHOSPHOPROTEIN | AKT1 | symbol |
+| AKT_pT308 | PHOSPHOPROTEIN | AKT1 | symbol |
+| AKT_total | PROTEIN | AKT1 | symbol |
+
+For the packaged RNA example, the row names are gene symbols. The following creates a mapping file that can also be used in the manual RNA examples below. For prefixed multi-omics data, use the full assay row name as `feature_id`.
+
+```r
+mapping <- data.frame(
+  feature_id = rownames(rna), omics_type = "RNA",
+  target_id = rownames(rna), target_id_type = "symbol"
+)
+write.table(mapping, "feature_mapping.tsv", sep = "\t", row.names = FALSE, quote = FALSE)
+report <- network_preflight(rownames(rna), omics_type = "RNA", feature_mapping = mapping)
+report$source_summary[, c("source", "coverage", "status", "effective_weight")]
+```
+
+Coverage measures the fraction of assay features with usable source evidence. Inspect the status and effective weight for each retained source. A feature can map to a known gene and still lack evidence in a particular source.
+
+## Manual source mixtures
+
+### Combining packaged and local sources with fixed weights
+
+`auto` uses the package's fixed assay-specific profile, so it does not accept
+an explicit source list or source weights. If you want to combine packaged
+resources with a local database, use `network_prior = "manual"`. Manual mode
+still discovers omitted source paths from `OmicsBagNetworkData`; it does not
+mean that every source directory must be supplied by the user.
+
+For example, the following requests **STRING = 1/2, Reactome = 1/4, and
+KEGG = 1/4** for each applicable omics block:
+
+```r
+fit_mixed_sources <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "manual",
+  network_sources = c("STRING", "Reactome", "KEGG"),
+  network_source_weights = c(
+    STRING = 1/2,
+    Reactome = 1/4,
+    KEGG = 1/4
+  ),
+  # Only KEGG is supplied locally. STRING and Reactome are discovered from
+  # the installed OmicsBagNetworkData package.
+  network_snapshots = c(
+    KEGG = "snapshots/KEGG_human"
+  ),
+  feature_mapping = "feature_mapping.tsv",
+  network_source_error_action = "error",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+This requires the public data package to contain usable STRING and Reactome
+snapshots. If it is not installed, provide readable local directories for all
+three sources. The named `network_snapshots` entries are source-specific
+overrides; they do not replace the other automatically discovered resources.
+The requested sources must all be available and pass the coverage threshold
+when `network_source_error_action = "error"` is used. Inspect
+`fit_mixed_sources$network_audit$source_summary` to verify the retained source
+and its effective weight.
+
+For different omics blocks, pass a named list for source selection and weights
+when the source mixture should differ by block. For example:
+
+```r
+network_sources <- list(
+  RNA = c("STRING", "Reactome", "KEGG"),
+  PROTEIN = c("STRING", "Reactome")
+)
+network_source_weights <- list(
+  RNA = c(STRING = 1/2, Reactome = 1/4, KEGG = 1/4),
+  PROTEIN = c(STRING = 1/2, Reactome = 1/2)
+)
+```
+
+The weights are normalized within each block. A zero weight is not accepted;
+omit a source from that block instead. The names in
+`network_source_weights` must match the selected sources exactly.
+
+### Combining a custom source with built-in databases
+
+There are two different uses of `custom_sources`:
+
+| Configuration | Meaning |
+|---|---|
+| `network_prior = "custom"` | Automatically combines applicable custom sources only |
+| `network_prior = "manual"` plus `custom_sources` | Explicitly combines custom and built-in sources with user-defined weights |
+
+Therefore, if a custom evidence table should contribute one third of the
+prior together with STRING and Reactome, use manual mode and include the
+custom source name in both `network_sources` and `network_source_weights`:
+
+```r
+my_interactions <- omicsbag_custom_source(
+  data.frame(
+    source_id = c("TP53", "EGFR", "KRAS"),
+    target_id = c("MDM2", "GRB2", "BRAF"),
+    weight = c(0.92, 0.85, 0.80),
+    stringsAsFactors = FALSE
+  ),
+  evidence_type = "interaction",
+  id_type = "target_id"
+)
+
+fit_custom_plus_built_in <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "manual",
+  network_sources = c("my_interactions", "STRING", "Reactome"),
+  network_source_weights = c(
+    my_interactions = 1/3,
+    STRING = 1/3,
+    Reactome = 1/3
+  ),
+  custom_sources = list(my_interactions = my_interactions),
+  # STRING and Reactome are discovered from OmicsBagNetworkData.
+  feature_mapping = "feature_mapping.tsv",
+  network_source_error_action = "error",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+The custom source name must not reuse a built-in name such as `STRING`,
+`KEGG`, or `Reactome`. For example, to combine one third custom evidence,
+one quarter KEGG, and five twelfths STRING, use:
+
+```r
+network_sources = c("my_interactions", "KEGG", "STRING")
+network_source_weights = c(
+  my_interactions = 1/3,
+  KEGG = 1/4,
+  STRING = 5/12
+)
+custom_sources = list(my_interactions = my_interactions)
+network_snapshots = c(KEGG = "path/to/KEGG_human")
+```
+
+The same rules apply: named local snapshot paths override only their named
+built-in sources, while omitted built-in sources are discovered from
+`OmicsBagNetworkData`. The selected source names and weight names must match
+exactly.
+
+## Custom evidence tables
+
+Use `network_prior = "custom"` when the source is not one of the built-in
+adapters. Supported input formats are data frames, TSV/TXT, CSV, JSON, JSONL,
+and GMT.
+
+### Custom-source file contract
+
+The file must contain biological evidence, not the model matrix itself. The
+minimum columns depend on `evidence_type`:
+
+| `evidence_type` | Required columns | Optional columns | Typical use |
+|---|---|---|---|
+| `interaction` | `source_id`, `target_id` | `weight` | PPI, signaling, TF-target edges |
+| `pathway` | `feature_id`, `set_id` | None | Gene/pathway membership |
+| `regulatory_score` | `regulator_id`, `target_id`, `score` | None | miRNA or regulator target scores |
+| `feature_score` | `feature_id`, `score` | None | Already aggregated feature-level evidence |
+
+Identifiers in the file must use the same namespace as the supplied
+`feature_mapping` or the built-in annotation. For example, if the mapping uses
+gene symbols, the source file should also use gene symbols. Do not put sample
+columns or outcome values in a custom-source file.
+
+### A custom prior using the packaged RNA assay
+
+This example uses only the main package and the RNA assay from the first fit. The four scores illustrate the input format. Replace them with externally defined evidence for your study.
+
+```r
+scores <- data.frame(
+  feature_id = c("TP53", "MYC", "KRAS", "STAT3"), score = c(4, 3, 2, 1)
+)
+panel <- omicsbag_custom_source(
+  scores, evidence_type = "feature_score", id_type = "target_id"
+)
+sources <- list(example_panel = panel)
+raw_mapping <- data.frame(
+  feature_id = rownames(rna), omics_type = "RNA",
+  target_id = rownames(rna), target_id_type = "raw"
+)
+check <- network_preflight(
+  rownames(rna), omics_type = "RNA", network_mode = "custom",
+  feature_mapping = raw_mapping, custom_sources = sources
+)
+check$source_summary[, c("source", "coverage", "status", "effective_weight")]
+custom_fit <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "custom", omics_type = "RNA",
+  feature_mapping = raw_mapping, custom_sources = sources,
+  bootstrap_replicates = 20, seed = 1
+)
+w <- custom_fit$network_prior$weights
+prior_diagnostics(w)$summary
+head(custom_fit$results[, c("feature", "frequency", "score")])
+omicsbag_selected_features(custom_fit)
+```
+
+### Example interaction file
+
+Create a tab-delimited file named `my_interactions.tsv`:
+
+```text
+source_id	target_id	weight
+TP53	MDM2	0.92
+EGFR	GRB2	0.85
+KRAS	BRAF	0.80
+```
+
+Read it and use it as a custom source:
+
+```r
+my_interactions <- omicsbag_custom_source(
+  "my_interactions.tsv",
+  evidence_type = "interaction",
+  id_type = "symbol"
+)
+
+fit <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "custom",
+  custom_sources = list(my_interactions = my_interactions),
+  feature_mapping = "feature_mapping.tsv",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+The same source can be combined with built-in sources in manual mode:
+
+```r
+fit <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "manual",
+  network_sources = c("my_interactions", "STRING", "KEGG"),
+  network_source_weights = c(
+    my_interactions = 1/3,
+    STRING = 1/3,
+    KEGG = 1/3
+  ),
+  custom_sources = list(my_interactions = my_interactions),
+  network_snapshots = c(KEGG = "path/to/KEGG_human"),
+  feature_mapping = "feature_mapping.tsv",
+  network_source_error_action = "error",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+### Pathway/GMT file
+
+For a pathway table, create `my_pathways.tsv` with one row per feature--set
+membership:
+
+```text
+feature_id	set_id
+TP53	DNA_REPAIR
+EGFR	RTK_SIGNALING
+KRAS	MAPK_SIGNALING
+```
+
+A larger collection can be stored as a GMT file, with one set per line:
+
+```text
+DNA_REPAIR	DNA repair genes	TP53	BRCA1	ATM
+RTK_SIGNALING	Receptor tyrosine kinase genes	EGFR	ERBB2	GRB2
+MAPK_SIGNALING	MAPK pathway genes	KRAS	BRAF	MAP2K1
+```
+
+Use either form as follows:
+
+```r
+pathway_source <- omicsbag_custom_source(
+  "my_pathways.tsv",
+  evidence_type = "pathway",
+  columns = c(feature_id = "feature_id", set_id = "set_id"),
+  id_type = "symbol"
+)
+```
+
+For GMT, omit `columns`:
+
+```r
+pathway_source <- omicsbag_custom_source(
+  "my_pathways.gmt",
+  evidence_type = "pathway",
+  id_type = "symbol"
+)
+```
+
+### Quantitative regulatory evidence
+
+Create `regulatory_scores.tsv`:
+
+```text
+regulator_id	target_id	score
+miR-21	PTEN	-0.68
+miR-21	TP53	-0.42
+```
+
+| regulator_id | target_id | score |
+|---|---|---:|
+| miR-21 | PTEN | -0.68 |
+| miR-21 | TP53 | -0.42 |
+
+```r
+reg_source <- omicsbag_custom_source(
+  "regulatory_scores.tsv", evidence_type = "regulatory_score",
+  id_type = "target_id",
+  columns = c(regulator_id = "regulator_id",
+              target_id = "target_id", score = "score"),
+  score_direction = "lower"
+)
+```
+
+Use `regulatory_score` only when the numeric score has a declared biological
+direction. A binary TF-target or signaling table should normally use
+`interaction` instead.
+
+### Feature-level score file
+
+If the external database has already been aggregated to one score per model
+feature, use `feature_score`. Create `my_feature_scores.tsv`:
+
+```text
+feature_id	score
+TP53	0.91
+EGFR	0.76
+KRAS	0.44
+```
+
+```r
+feature_score_source <- omicsbag_custom_source(
+  "my_feature_scores.tsv",
+  evidence_type = "feature_score",
+  id_type = "symbol"
+)
+
+fit <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "custom",
+  custom_sources = list(external_score = feature_score_source),
+  feature_mapping = "feature_mapping.tsv",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+Use `feature_score` only when the score direction, scale, and aggregation
+procedure are documented. OmicsBag applies its common bounded prior transform
+after reading the evidence; it does not infer whether a larger external score
+means stronger or weaker evidence.
+
+## Local snapshot formats
+
+These adapters remain in OmicsBag, but their raw snapshots are intentionally
+not bundled in the public network-data package. Download a frozen release from
+the official source, record its version/checksum, and pass the local directory
+through `network_snapshots`.
+
+### KEGG
+
+Required directory:
+
+```text
+KEGG_human/
+├── hsa_pathway_links.tsv
+└── hsa_genes.tsv
+```
+
+The first two columns of the links file are gene and pathway:
+
+| gene_id | pathway_id |
+|---|---|
+| hsa:7157 | path:hsa04115 |
+| hsa:1956 | path:hsa04010 |
+
+The first column of the genes file is the KEGG gene ID and the last column is
+the description:
+
+| gene_id | description |
+|---|---|
+| hsa:7157 | TP53, tumor protein p53 |
+| hsa:1956 | EGFR, epidermal growth factor receptor |
+
+Download the raw files from the KEGG REST endpoints:
+
+- [KEGG REST gene--pathway links](https://rest.kegg.jp/link/pathway/hsa)
+- [KEGG REST human gene list](https://rest.kegg.jp/list/hsa)
+
+Save them as `hsa_pathway_links.tsv` and `hsa_genes.tsv` in the same local
+directory. The parser reads the first two columns of each file and does not
+require a header. KEGG redistribution and FTP access may require an agreement
+or subscription, so check the applicable terms before redistribution.
+
+```r
+kegg_fit <- OmicsBag(
+  data = se, outcome = "response", family = "binomial",
+  positive_class = "R", network_prior = "manual",
+  network_sources = "KEGG",
+  network_source_weights = c(KEGG = 1),
+  network_snapshots = c(KEGG = "path/to/KEGG_human"),
+  feature_mapping = "feature_mapping.tsv",
+  network_source_error_action = "error",
+  bootstrap_replicates = 100, seed = 1
+)
+```
+
+For gene-symbol assay rows such as `TP53` and `EGFR`, the parser can resolve
+symbols from the description column in `hsa_genes.tsv`. For controlled mapping,
+provide KEGG IDs such as `hsa:7157` and `hsa:1956` with
+`target_id_type = "entrez"` in `feature_mapping.tsv`.
+
+### TargetScan
+
+TargetScan is used for miRNA features. A target-level snapshot needs:
+
+```text
+TargetScan_human/
+└── Predicted_Targets_Context_Scores.default_predictions.txt
+```
+
+Required columns include:
+
+| miR Family | Gene Symbol | Cumulative weighted context++ score |
+|---|---|---:|
+| miR-21 | TP53 | -0.42 |
+| miR-21 | PTEN | -0.68 |
+
+The adapter also accepts a TargetScan v8 site-level table with `miRNA`,
+`Gene Symbol`, and `weighted context++ score`, together with
+`miR_Family_Info.txt` containing `miR family`, `MiRBase ID`, and `Species ID`.
+
+| feature_id | omics_type | target_id | target_id_type |
+|---|---|---|---|
+| hsa-miR-21-5p | MIRNA | miR-21 | targetscan_family |
+
+A table containing only family names or predicted targets without a usable
+context++ score is provenance/family annotation only; it is not sufficient for
+automatic TargetScan scoring.
+
+Download the raw file from the
+[TargetScan data-download page](https://www.targetscan.org/cgi-bin/targetscan/data_download.vert72.cgi).
+Place `Predicted_Targets_Context_Scores.default_predictions.txt` in the local
+directory. The download page may require browser access or a current
+TargetScan session; OmicsBag does not download this file automatically.
+
+```r
+# miRNA_se is your miRNA assay with a response column. Match its row names here.
+targetscan_mapping <- data.frame(
+  feature_id = c("hsa-miR-21-5p", "hsa-let-7a-5p"),
+  omics_type = "MIRNA",
+  target_id = c("miR-21", "let-7"),
+  target_id_type = "targetscan_family",
+  stringsAsFactors = FALSE
+)
+
+targetscan_fit <- OmicsBag(
+  data = miRNA_se,
+  outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "manual",
+  network_sources = "TargetScan",
+  network_source_weights = c(TargetScan = 1),
+  network_snapshots = c(TargetScan = "path/to/TargetScan_human"),
+  feature_mapping = targetscan_mapping,
+  network_source_error_action = "error",
+  bootstrap_replicates = 100, seed = 1
+)
+```
+
+The target-level file must contain `miR Family`, `Gene Symbol`, and a
+context++ score column such as `Cumulative weighted context++ score`. A v8
+site-level file is also supported when `miR_Family_Info.txt` is present in the
+same directory.
+
+### Hetionet
+
+`Hetionet` is a predefined built-in adapter, not a user-defined source name.
+It is disease-specific and is never included in the default automatic
+profile. To use it, select `network_sources = "Hetionet"` (or include it in a
+larger source vector), provide `hetionet_disease_id`, and supply a readable
+local snapshot. A local snapshot needs:
+
+```text
+Hetionet_v1/
+├── hetionet-v1.0-nodes.tsv
+└── hetionet-v1.0-edges.sif.gz
+```
+
+The nodes table must contain `id`, `name`, and `kind`. The edges table must
+contain `source`, `metaedge`, and `target`:
+
+| source | metaedge | target |
+|---|---|---|
+| Gene::123 | GiG | Gene::456 |
+| Disease::DOID:xxxx | DaG | Gene::123 |
+
+Use the exact disease node ID, including the `Disease::` prefix; free-text
+disease names and bare `DOID:...` values are not resolved:
+
+```r
+fit <- OmicsBag(
+  data = se, outcome = "response", family = "binomial",
+  positive_class = "R", network_prior = "manual",
+  network_sources = "Hetionet",
+  network_source_weights = c(Hetionet = 1),
+  network_snapshots = c(Hetionet = "snapshots/Hetionet_v1"),
+  hetionet_disease_id = "Disease::DOID:xxxx",
+  feature_mapping = "feature_mapping.tsv"
+)
+```
+
+Hetionet can also be combined with other sources. For example, the following
+uses local KEGG and Hetionet snapshots while discovering STRING from
+`OmicsBagNetworkData`:
+
+```r
+fit_with_disease_network <- OmicsBag(
+  data = se,
+  outcome = "response",
+  family = "binomial",
+  positive_class = "R",
+  network_prior = "manual",
+  network_sources = c("STRING", "KEGG", "Hetionet"),
+  network_source_weights = c(
+    STRING = 1/2,
+    KEGG = 1/4,
+    Hetionet = 1/4
+  ),
+  network_snapshots = c(
+    KEGG = "path/to/KEGG_human",
+    Hetionet = "path/to/Hetionet_v1"
+  ),
+  hetionet_disease_id = "Disease::DOID:xxxx",
+  feature_mapping = "feature_mapping.tsv",
+  network_source_error_action = "error",
+  bootstrap_replicates = 100,
+  seed = 1
+)
+```
+
+In this example, STRING is discovered from the installed public data package,
+while KEGG and Hetionet are read from the two local directories. If the data
+package is not installed, also provide a local STRING directory. Hetionet
+requires an exact node ID including the `Disease::` prefix; a disease name or
+a bare `DOID:...` value is not sufficient.
+
+Download the raw files from the
+[Hetionet TSV directory](https://github.com/hetio/hetionet/tree/main/hetnet/tsv):
+
+- `hetionet-v1.0-nodes.tsv`
+- `hetionet-v1.0-edges.sif.gz`
+
+Pass either the repository root or its `hetnet/tsv` directory through
+`network_snapshots`. Hetionet is disease-specific and is never used by an
+automatic network profile.
+
+## Reproducibility
+
+For a paired learner comparison, reuse the same sample-level fold assignments and bootstrap draws. Here the two fits differ in alpha.
+
+```r
+set.seed(41)
+folds <- integer(ncol(se))
+for (ids in split(seq_along(folds), clinical[colnames(se), "response"])) {
+  folds[ids] <- sample(rep(1:5, length.out = length(ids)))
+}
+lasso <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  nfolds = 5, foldid = folds, keep_bootstrap_indices = TRUE,
+  bootstrap_replicates = 20, seed = 1
+)
+elastic <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = omicsbag_glmnet(alpha = 0.5), nfolds = 5, foldid = folds,
+  bootstrap_indices = lasso$bootstrap$indices, bootstrap_replicates = 20, seed = 1
+)
+lapply(list(LASSO = lasso, elastic_net = elastic), omicsbag_selected_features)
+```
+
+Record the input files, sequence of sample IDs, R and package versions, seed, learner settings and network snapshot identifiers alongside the results.
+
+```r
+omicsbag_session_info()
+saveRDS(list(lasso = lasso, elastic = elastic, folds = folds), "paired_models.rds")
+```
+
+## Tutorials
+
+- [Getting started with OmicsBag](vignettes/OmicsBag.Rmd) follows a response analysis from CSV import through panel selection, model configuration and paired comparisons.
+- [Network priors and feature mapping](vignettes/network-priors.Rmd) walks through automatic, manual and custom priors, source coverage, identifier mapping and local snapshot formats.
+
+To open the rendered HTML in R after installing with vignettes:
+
+```r
+vignette("OmicsBag", package = "OmicsBag")
+vignette("network-priors", package = "OmicsBag")
+```
