@@ -1,0 +1,107 @@
+load_expression_data_for_test <- function() {
+  env <- new.env(parent = emptyenv())
+  utils::data("ExpressionData", package = "OmicsBag", envir = env)
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(x = SummarizedExperiment::assay(env$ExpressionData)),
+    colData = SummarizedExperiment::colData(env$ExpressionData)
+  )
+}
+
+testthat::test_that("session and preflight interfaces report a valid basic analysis", {
+  ExpressionData <- load_expression_data_for_test()
+  rownames(ExpressionData) <- paste0("feature_", seq_len(nrow(ExpressionData)))
+  colnames(ExpressionData) <- paste0("sample_", seq_len(ncol(ExpressionData)))
+
+  report <- omicsbag_preflight(
+    data = ExpressionData, outcome = "label", family = "binomial",
+    bootstrap_replicates = 3L, foldid = rep(1:4, length.out = ncol(ExpressionData))
+  )
+  testthat::expect_true(report$ok)
+  testthat::expect_length(report$errors, 0L)
+  testthat::expect_true(all(c("R_version", "OmicsBag_version", "package_versions") %in%
+                              names(report$session)))
+
+  session <- omicsbag_session_info()
+  testthat::expect_identical(session$OmicsBag_version,
+                              as.character(utils::packageVersion("OmicsBag")))
+  testthat::expect_true("glmnet" %in% names(session$package_versions))
+})
+
+testthat::test_that("preflight rejects malformed external resampling inputs", {
+  ExpressionData <- load_expression_data_for_test()
+  rownames(ExpressionData) <- paste0("feature_", seq_len(nrow(ExpressionData)))
+  colnames(ExpressionData) <- paste0("sample_", seq_len(ncol(ExpressionData)))
+
+  report <- omicsbag_preflight(
+    data = ExpressionData, outcome = "label", family = "binomial",
+    bootstrap_replicates = 2L, foldid = rep(1:2, length.out = ncol(ExpressionData))
+  )
+  testthat::expect_false(report$ok)
+  testthat::expect_match(paste(report$errors, collapse = " "), "at least three folds")
+})
+
+testthat::test_that("preflight reports invalid assay, identifiers, and bootstrap indices together", {
+  ExpressionData <- load_expression_data_for_test()
+  broken <- ExpressionData
+  SummarizedExperiment::assay(broken)[1L, 1L] <- NA_real_
+  rownames(broken)[2L] <- rownames(broken)[1L]
+  colnames(broken)[2L] <- colnames(broken)[1L]
+
+  report <- omicsbag_preflight(
+    data = broken, outcome = "missing_outcome", family = "binomial",
+    bootstrap_replicates = 2L,
+    bootstrap_indices = list(rep(0L, ncol(broken)))
+  )
+  errors <- paste(report$errors, collapse = " ")
+  testthat::expect_false(report$ok)
+  testthat::expect_match(errors, "finite numeric")
+  testthat::expect_match(errors, "Feature names")
+  testthat::expect_match(errors, "Sample names")
+  testthat::expect_match(errors, "outcome")
+  testthat::expect_match(errors, "bootstrap_indices")
+})
+
+testthat::test_that("external bootstrap indices and fold labels are retained and fingerprinted", {
+  ExpressionData <- load_expression_data_for_test()
+  rownames(ExpressionData) <- paste0("feature_", seq_len(nrow(ExpressionData)))
+  colnames(ExpressionData) <- paste0("sample_", seq_len(ncol(ExpressionData)))
+  sample_count <- ncol(ExpressionData)
+  indices <- rep(list(seq_len(sample_count)), 3L)
+  folds <- rep(1:4, length.out = sample_count)
+
+  fit <- NULL
+  testthat::expect_warning(
+    fit <- OmicsBag(
+      data = ExpressionData, outcome = "label", family = "binomial",
+      bootstrap_replicates = 3L, bootstrap_indices = indices, foldid = folds,
+      selection_method = "PST", plot = "none", seed = 1
+    ),
+    "exploratory selection thresholds"
+  )
+  testthat::expect_s3_class(fit, "omicsbag_fit")
+  testthat::expect_true(fit$settings$bootstrap_indices_supplied)
+  testthat::expect_true(fit$settings$foldid_supplied)
+  testthat::expect_match(fit$settings$bootstrap_hash, "^[0-9a-f]{32}$")
+  testthat::expect_match(fit$settings$foldid_hash, "^[0-9a-f]{32}$")
+  testthat::expect_identical(
+    fit$settings$foldid_policy,
+    "user_supplied_sample_labels_mapped_to_bootstrap_bags"
+  )
+  testthat::expect_identical(fit$settings$pst_definition,
+                              "active_features_shared_binomial_v1")
+})
+
+testthat::test_that("omicsbag_fit has a concise interactive print method", {
+  fit <- structure(
+    list(
+      results = data.frame(feature = "A"),
+      selection = list(effective_method = "CEP", panel_size = 1L),
+      settings = list(family = "binomial", aggregation = "frequency",
+                      bootstrap_replicates = 10L, valid_fit_count = 10L)
+    ),
+    class = c("omicsbag_fit", "list")
+  )
+  printed <- capture.output(print(fit))
+  testthat::expect_match(paste(printed, collapse = "\n"), "<omicsbag_fit>")
+  testthat::expect_match(paste(printed, collapse = "\n"), "selected features: 1")
+})

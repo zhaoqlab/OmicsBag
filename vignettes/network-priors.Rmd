@@ -1,0 +1,205 @@
+---
+title: "Network priors and feature mapping"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Network priors and feature mapping}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+A network prior changes how strongly each measured feature is penalized during model fitting. Start by checking whether your assay IDs reach the intended resource, then inspect how much evidence the resource contributes. This tutorial uses a human RNA assay. The custom-score example also runs when only the main package is installed.
+
+## Load the example assay
+
+```{r rna}
+library(OmicsBag)
+example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
+
+read_assay <- function(path) {
+  as.matrix(read.csv(path, row.names = 1, check.names = FALSE))
+}
+
+rna <- read_assay(file.path(example_dir, "rna.csv"))
+clinical <- read.csv(file.path(example_dir, "clinical.csv"), row.names = 1)
+
+# Translate the two labels in the bundled synthetic file.
+clinical$response <- unname(c(control = "NR", case = "R")[clinical$response])
+
+make_se <- function(assay, clinical) {
+  stopifnot(!anyDuplicated(colnames(assay)), all(colnames(assay) %in% rownames(clinical)))
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(expression = assay),
+    colData = clinical[colnames(assay), , drop = FALSE]
+  )
+}
+
+se <- make_se(rna, clinical)
+have_network <- requireNamespace("OmicsBagNetworkData", quietly = TRUE)
+```
+
+## Choose a source
+
+| Mode | Use it when | Required input |
+| --- | --- | --- |
+| `none` (default) | Running the ordinary model | Assay and outcome |
+| `auto` | Using the human profile for an assay type | Compatible network resources, typically the companion package |
+| `manual` | Selecting sources or fixing their proportions | Named sources and their resources |
+| `custom` | Combining your own evidence tables | Named list of custom sources and matching feature IDs |
+
+For automatic human priors, download `OmicsBagNetworkData_1.0.0.tar.gz` from the [matching release](https://github.com/likelet/OmicsBag/releases/tag/v1.0.0). From the download directory, install it once:
+
+```{r install, eval = FALSE}
+install.packages("OmicsBagNetworkData_1.0.0.tar.gz", repos = NULL, type = "source")
+```
+
+## Fit an automatic human RNA prior
+
+With the companion installed, these chunks inspect the available resources, measure coverage on all 16 assay features, and fit the model. In a build without the companion, continue to the custom-score example below.
+
+```{r automatic-preflight, eval = have_network}
+omicsbag_network_resources()
+pre <- network_preflight(rownames(rna), omics_type = "RNA", network_mode = "auto")
+pre$source_summary[, c("source", "coverage", "status", "effective_weight")]
+pre$feature_mapping_summary
+```
+
+Read `coverage` as the fraction of features in the block with usable source evidence. A successfully mapped gene may still lack evidence in a particular source. `status` identifies retained and excluded sources. `effective_weight` gives each retained source’s contribution within its block.
+
+```{r automatic-fit, eval = have_network}
+net <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "auto", omics_type = "RNA",
+  bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(net)
+net$network_audit$source_summary
+```
+
+RNA uses STRING and Reactome. Protein/RPPA uses STRING, SIGNOR and Reactome, and phosphoprotein uses SIGNOR and STRING. Methylation probes require feature-to-gene mapping. CNV and mutation blocks use STRING and Reactome. For miRNA, supply a compatible TargetScan snapshot in manual mode.
+
+## Select sources and set their weights
+
+For example, assign three quarters of the RNA prior to STRING and one quarter to Reactome. The same assay, outcome and seed allow you to inspect the change in weights and panel. Both snapshots come from the companion package.
+
+```{r manual, eval = have_network}
+manual <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "manual", omics_type = "RNA",
+  network_sources = c("STRING", "Reactome"),
+  network_source_weights = c(STRING = 0.75, Reactome = 0.25),
+  network_source_error_action = "error", bootstrap_replicates = 20, seed = 1
+)
+manual$network_audit$source_summary
+head(compare_prior(net$network_prior$weights, manual$network_prior$weights)$aligned)
+omicsbag_selected_features(manual)
+```
+
+Use `network_snapshots = c(KEGG = "snapshots/KEGG_human")` to override just the KEGG path in a manual mixture such as STRING + KEGG. Include both names in `network_sources` and `network_source_weights`. Unspecified snapshot paths are discovered from the companion. To mix custom and packaged sources, add the custom source to `custom_sources` and use its list name in both source arguments. A manual mixture can specify separate named source and weight lists for each block.
+
+## Custom feature scores
+
+Here the four scores are invented to illustrate the file contract. Substitute an independently specified evidence table for a study. `feature_id` in the mapping matches an assay row name. `target_id` is the identifier used by the evidence table. With `target_id_type = "raw"` the two tables can use your own shared identifier system.
+
+```{r custom-scores}
+scores <- data.frame(
+  feature_id = c("TP53", "MYC", "KRAS", "STAT3"), score = c(4, 3, 2, 1)
+)
+panel <- omicsbag_custom_source(
+  scores, evidence_type = "feature_score", id_type = "target_id"
+)
+sources <- list(example_panel = panel)
+mapping <- data.frame(
+  feature_id = rownames(rna), omics_type = "RNA",
+  target_id = rownames(rna), target_id_type = "raw"
+)
+check <- network_preflight(
+  rownames(rna), omics_type = "RNA", network_mode = "custom",
+  feature_mapping = mapping, custom_sources = sources
+)
+check$source_summary[, c("source", "coverage", "status", "effective_weight")]
+custom_fit <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "custom", omics_type = "RNA",
+  feature_mapping = mapping, custom_sources = sources,
+  bootstrap_replicates = 20, seed = 1
+)
+w <- custom_fit$network_prior$weights
+prior_diagnostics(w)$summary
+head(custom_fit$results[, c("feature", "frequency", "score")])
+omicsbag_selected_features(custom_fit)
+```
+
+Four of the 16 measured genes have an entry in this source, so the expected source coverage is 0.25. Its effective weight is 1 when retained as the only source. These two numbers describe different quantities. Inspect the named vector `w` to see the weights used for individual genes. Stronger feature priors reduce the corresponding relative penalty. A feature with a high prior can still fall outside the selected panel.
+
+### Combine a custom score with packaged resources
+
+When the companion is installed, the RNA symbols in this example can be resolved using the human annotation bundle. Request the custom panel and two packaged sources by name, then inspect the achieved proportions.
+
+```{r mixed, eval = have_network}
+mixed <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "manual", omics_type = "RNA", custom_sources = sources,
+  network_sources = c("STRING", "Reactome", "example_panel"),
+  network_source_weights = c(STRING = 0.5, Reactome = 0.25, example_panel = 0.25),
+  feature_mapping = transform(mapping, target_id_type = "symbol"),
+  network_source_error_action = "error", bootstrap_replicates = 20, seed = 1
+)
+mixed$network_audit$source_summary
+```
+
+## Map assay IDs to biological targets
+
+Pass a data frame or a TSV, CSV or tabular JSON file to `feature_mapping`. Supply one row per feature–target pair. `feature_id` must match the assay row name exactly, including any prefix assigned by `integrate_omics_data()`. A feature with several targets has several mapping rows; source scores are averaged across mapped targets.
+
+| feature_id | omics_type | target_id | target_id_type |
+| --- | --- | --- | --- |
+| RNA::TP53 | RNA | TP53 | symbol |
+| PROTEIN::antibody_A | PROTEIN | EGFR | symbol |
+| PROTEIN::antibody_B | PROTEIN | AKT1 | symbol |
+| PROTEIN::antibody_B | PROTEIN | AKT2 | symbol |
+
+The last two rows illustrate a reagent that measures two targets. For an integrated assay, inspect `blocks$feature_mapping` after calling `integrate_omics_data()`, and pass the mapping and `blocks$omics_groups` to the fit. Built-in human annotation handles recognized identifiers. For other organisms, use matching raw IDs and a custom source, or supply an annotation bundle for cross-namespace conversion.
+
+## Custom evidence formats
+
+| evidence_type | canonical columns | OmicsBag scoring |
+|---|---|---|
+| `interaction` | `source_id`, `target_id`, optional `weight` | Opsahl generalized weighted degree |
+| `pathway` | `feature_id`, `set_id` | PADOG gene/set-frequency specificity |
+| `regulatory_score` | `regulator_id`, `target_id`, `score` | orient quantitative edge score, collapse duplicate pairs, mean target evidence per regulator |
+| `feature_score` | `feature_id`, `score` | supplied score -> common bounded rank-to-prior transform |
+
+Declare `score_direction` for quantitative regulatory evidence (`"higher"`, `"lower"` or `"absolute"`). For directed interactions without quantitative regulatory scores, use `interaction` and specify `edge_mode` and `direction`. For several sources, `evidence_class` determines how combination weight is shared among evidence classes.
+
+For a local file, map the downloaded headers to the columns expected by the chosen evidence type. These templates use user-provided files:
+
+```{r local-files, eval = FALSE}
+ppi <- omicsbag_custom_source(
+  "interactions.tsv.gz", evidence_type = "interaction", id_type = "target_id",
+  columns = c(source_id = "protein1", target_id = "protein2", weight = "confidence")
+)
+pathways <- omicsbag_custom_source(
+  "gene_sets.gmt", evidence_type = "pathway", id_type = "target_id"
+)
+```
+
+Tabular text, CSV, table-shaped JSON, JSONL/NDJSON and their gzip versions are supported. GMT is supported for pathway memberships. Use `header = FALSE` and map `V1`, `V2`, … for headerless tables. For a JSON document containing an array of edge records under `edges`, set `json_key = "edges"`. BioGRID TAB2 and IntAct MITAB exports can be read as interaction tables after mapping columns and aligning identifiers. Convert XML or nested database exports to a canonical table before constructing the source.
+
+## Local snapshots for built-in adapters
+
+| Adapter | Files or columns required |
+| --- | --- |
+| STRING | The three-column protein links file and matching protein info table |
+| Reactome | `UniProt2Reactome_All_Levels.txt` or its gzip version |
+| SIGNOR | A TSV containing `IDA`, `IDB` and `SCORE` |
+| KEGG | `hsa_pathway_links.tsv` (gene and pathway) and `hsa_genes.tsv` (gene ID and description) |
+| TargetScan | Target-level table with miRNA family, gene symbol and context++ score, or a v8 site-level table with the family metadata file |
+| Hetionet | `hetionet-v1.0-nodes.tsv` and `hetionet-v1.0-edges.sif.gz`, plus the exact disease node ID from the nodes table |
+
+For KEGG, save the [human pathway links](https://rest.kegg.jp/link/pathway/hsa) and [human gene list](https://rest.kegg.jp/list/hsa) together. For TargetScan, choose the quantitative target table from the [TargetScan data downloads](https://www.targetscan.org/cgi-bin/targetscan/data_download.vert72.cgi). A v8 site-level snapshot requires `miR_Family_Info.txt` in the same directory. For Hetionet, copy the nodes and edges from the [TSV distribution](https://github.com/hetio/hetionet/tree/main/hetnet/tsv) and pass the complete `Disease::DOID:…` identifier through `hetionet_disease_id`. These three snapshots are supplied by the user.
+
+If coverage is unexpectedly low, first compare assay row names with the mapping’s `feature_id`, then check the target namespace and the selected snapshot. Review `source_summary` and `feature_mapping_summary` before changing the coverage threshold. Record the snapshot versions, mappings, source summaries and fitted object with the analysis.

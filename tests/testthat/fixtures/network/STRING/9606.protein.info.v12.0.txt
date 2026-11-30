@@ -1,0 +1,3 @@
+#string_protein_id	preferred_name	protein_size	annotation
+9606.ENSP00000000001	TP53	393	fixture
+9606.ENSP00000000002	BRCA1	1863	fixture

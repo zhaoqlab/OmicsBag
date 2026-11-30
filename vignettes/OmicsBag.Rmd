@@ -1,0 +1,217 @@
+---
+title: "Getting started with OmicsBag"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with OmicsBag}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+This tutorial selects RNA and protein features associated with a synthetic binary response. Start with the packaged files, then replace them with your own measurements. Each matrix has one row per feature and one column per sample. The clinical table has one row per sample.
+
+## Read the RNA matrix and align the labels
+
+The toy CSV uses `case` and `control`. Here they stand for responder (`R`) and non-responder (`NR`). When working with a clinical file already coded as R/NR, omit the translation line. Set `example_dir` to the directory containing your files. Place the intended assay first in a multi-assay object. OmicsBag converts that assay to a dense matrix before fitting.
+
+```{r inputs}
+library(OmicsBag)
+example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
+
+read_assay <- function(path) {
+  as.matrix(read.csv(path, row.names = 1, check.names = FALSE))
+}
+
+rna <- read_assay(file.path(example_dir, "rna.csv"))
+clinical <- read.csv(file.path(example_dir, "clinical.csv"), row.names = 1)
+
+# Translate the two labels in the bundled synthetic file.
+clinical$response <- unname(c(control = "NR", case = "R")[clinical$response])
+
+make_se <- function(assay, clinical) {
+  stopifnot(!anyDuplicated(colnames(assay)), all(colnames(assay) %in% rownames(clinical)))
+  SummarizedExperiment::SummarizedExperiment(
+    assays = list(expression = assay),
+    colData = clinical[colnames(assay), , drop = FALSE]
+  )
+}
+
+se <- make_se(rna, clinical)
+rna[1:3, 1:3]
+head(clinical, 3)
+table(clinical$response)
+```
+
+## Fit a binary model and read the result
+
+The 20 bootstrap draws keep this tutorial short. `positive_class` identifies which group counts as an event for binary scoring. Preflight checks the input before fitting.
+
+```{r fit}
+omicsbag_preflight(se, outcome = "response", family = "binomial")
+single <- OmicsBag(
+  se, outcome = "response", family = "binomial",
+  positive_class = "R", bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(single)
+head(single$results[, c("feature", "frequency", "score")])
+```
+
+A feature with frequency 16 appeared in 16 bootstrap fits. Frequency aggregation uses this count as its score. To export the selected panel, use `writeLines(omicsbag_selected_features(single), "selected_features.txt")`. For a fixed Top-K analysis, take the first K rows of the ranking and record K separately.
+
+## Choose alpha, lambda and the inner folds
+
+The default learner uses LASSO (`alpha = 1`) and selects `lambda.min` by four-fold internal cross-validation. For Elastic Net, choose a fixed alpha between zero and one. The example uses five inner folds and the largest lambda within one standard error of the minimum cross-validation error. Alpha controls the L1/L2 penalty mixture. Feature and block priors control relative penalties across features.
+
+```{r elastic-net}
+en <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = omicsbag_glmnet(alpha = 0.5, lambda_type = "lambda.1se"),
+  nfolds = 5, bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(en)
+```
+
+Frequency aggregation also accepts an alpha grid. The learner selects an alpha before the bootstrap ensemble. The lambda rule applies within each fitted learner.
+
+```{r grid}
+grid <- omicsbag_glmnet(
+  alpha_grid = c(0.25, 0.5, 1), alpha_selection = "cv.min",
+  lambda_type = "lambda.min"
+)
+grid_fit <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = grid, nfolds = 5, bootstrap_replicates = 20, seed = 1
+)
+```
+
+## Add a protein block and adjust for block size
+
+The integrator expects samples in rows. Transpose each matrix on input and transpose the combined matrix back for the assay. Naming the blocks creates distinct model IDs such as `RNA::TP53` and `PROTEIN::TP53`. The strict sample policy requires the same sample set in both blocks.
+
+```{r size-prior}
+protein <- read_assay(file.path(example_dir, "protein.csv"))
+blocks <- integrate_omics_data(
+  list(RNA = t(rna), PROTEIN = t(protein)),
+  prefix_sep = "::", sample_policy = "error"
+)
+multi <- OmicsBag(
+  make_se(t(blocks$matrix), clinical), outcome = "response", family = "binomial",
+  positive_class = "R", omics_groups = blocks$omics_groups,
+  size_prior = "stabilized", bootstrap_replicates = 20, seed = 1
+)
+multi$settings$size_prior_block_weights
+head(multi$results[, c("feature", "frequency", "score")])
+```
+
+The toy blocks contain 16 RNA and four protein candidates. The stabilized prior gives block weights of approximately 0.917 and 1.083 respectively. `size_gamma` controls the adjustment strength (default 0.25). Use `size_prior = "none"` for ordinary block penalties. To supply block weights yourself, change the size-prior arguments to `size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5)`.
+
+If block names are descriptive, such as `transcriptome` and `protein_panel`, use those names in `omics_weights`. For a network analysis, specify their biological types separately as `omics_type = c(transcriptome = "RNA", protein_panel = "PROTEIN")`.
+
+You can also assign a prior to prespecified features. Match the IDs to the assay row names. For integrated data, include the block prefix. Here the two genes illustrate the interface.
+
+```{r feature-prior}
+prior_fit <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  prior_features = c("TP53", "MYC"), prior_feature_weight = 1.25,
+  bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(prior_fit)
+```
+
+## Compare frequency and OOB aggregation
+
+The two rankings use the same bootstrap fits. Frequency counts selections. OOB aggregation weights each fit’s vote by its performance on samples left out of that draw. Choose `"raw"`, `"rank"` or `"shrink"` through `oob_weight_strategy`. OOB requires sampling with replacement, a fixed alpha and ungrouped inner folds. If all weights are zero, the package warns and returns the frequency result. In a combined fit, `both$oob` is then `NULL`. The per-draw AUC used here is a voting input. Estimate the predictive performance of a selected panel on held-out samples, repeating feature selection within each training split.
+
+```{r oob}
+both <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  aggregation = "both", oob_score_metric = "auc", oob_weight_strategy = "rank",
+  bootstrap_replicates = 20, seed = 1
+)
+omicsbag_selected_features(both$frequency)
+if (!is.null(both$oob)) {
+  print(head(both$oob$results[, c("feature", "frequency", "score")]))
+  print(omicsbag_selected_features(both$oob))
+}
+```
+
+## Choose CEP, PST or PERT
+
+| Rule | How the panel is selected | What to inspect |
+| --- | --- | --- |
+| CEP (default) | Finds an elbow in the ranked score curve. | Effective method and fallback reason if no elbow is retained. |
+| PST | Tests selection counts against a shared binomial null under frequency aggregation. | `pst_p_value` and `pst_p_adjust` in the result table. |
+| PERT | Repeats selection after permuting outcomes. Uses frequency aggregation. | Empirical `p_value` and adjusted `p_adjust` in the result table. |
+
+```{r pst}
+pst <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  selection_method = "PST", bootstrap_replicates = 20, seed = 1
+)
+head(pst$results[, c("feature", "pst_p_value", "pst_p_adjust")])
+```
+
+PERT requires an ensemble for each permutation. Run the following example separately and choose a permutation budget appropriate to the required p-value resolution.
+
+```{r pert, eval = FALSE}
+pert <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  selection_method = "PERT", aggregation = "frequency",
+  bootstrap_replicates = 20, permutation_replicates = 100, seed = 1
+)
+omicsbag_selected_features(pert)
+```
+
+When the extracted panel is empty, check the effective method and inference status before interpreting the ranking.
+
+```{r status}
+single$status$inference
+single$settings[c("selection_method_effective", "cutoff_fallback_reason")]
+```
+
+## Reuse draws and folds for a paired comparison
+
+Supply one fold ID per original sample. OmicsBag carries this ID over to all copies of that sample in a bootstrap draw. The following comparison changes only alpha. Both fits use the same draws and the same five inner folds.
+
+```{r paired}
+set.seed(41)
+folds <- integer(ncol(se))
+for (ids in split(seq_along(folds), clinical[colnames(se), "response"])) {
+  folds[ids] <- sample(rep(1:5, length.out = length(ids)))
+}
+lasso <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  nfolds = 5, foldid = folds, keep_bootstrap_indices = TRUE,
+  bootstrap_replicates = 20, seed = 1
+)
+elastic <- OmicsBag(
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  learner = omicsbag_glmnet(alpha = 0.5), nfolds = 5, foldid = folds,
+  bootstrap_indices = lasso$bootstrap$indices, bootstrap_replicates = 20, seed = 1
+)
+lapply(list(LASSO = lasso, elastic_net = elastic), omicsbag_selected_features)
+```
+
+Save the fits, fold IDs and `sessionInfo()` alongside the input files. Panel stability across independent training splits and held-out predictive performance require an outer evaluation design.
+
+## Continuous and survival outcomes
+
+For a continuous outcome, supply a numeric clinical column. For survival, supply time followed by event status (1 = event, 0 = censored), and use a consistent time unit. These templates use your own clinical CSVs and the RNA matrix imported above.
+
+```{r outcomes, eval = FALSE}
+continuous <- read.csv("clinical_continuous.csv", row.names = 1)
+fit_measurement <- OmicsBag(
+  make_se(rna, continuous), outcome = "measurement", family = "gaussian",
+  bootstrap_replicates = 100, seed = 1
+)
+survival <- read.csv("clinical_survival.csv", row.names = 1)
+fit_survival <- OmicsBag(
+  make_se(rna, survival), outcome = c("time", "status"), family = "cox",
+  bootstrap_replicates = 100, seed = 1
+)
+```
+
+For network priors, open `vignette("network-priors", package = "OmicsBag")`. For feature prefiltering, unpenalized Cox covariates and custom prior weights, see `?OmicsBag`.

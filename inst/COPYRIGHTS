@@ -1,0 +1,29 @@
+OmicsBag copyright and third-party notices
+===========================================
+
+Copyright (C) 2018-2026 OmicsBag Developers.
+
+This package includes modified components derived from VSOLassoBag version
+0.99.0 (2022), by Jiaqi Liang and Chaoye Wang. VSOLassoBag is licensed under
+the GNU General Public License, version 3. OmicsBag as a whole is therefore
+distributed under GPL-3; see the License field in DESCRIPTION.
+
+Affected OmicsBag components
+----------------------------
+
+* R/simpleEstimation.R: adapted parametric selection-test interface and
+  calculation. It adds input validation, the inclusive right-tail definition,
+  numerical boundary checking, and OmicsBag result-column integration.
+* R/kneedle.R: a reimplementation of the VSOLassoBag-compatible
+  adjacent-difference CEP/Kneedle procedure. It adds explicit boundary
+  handling, score-column support, deterministic tie behavior, and OmicsBag
+  panel semantics.
+* R/gpd_tail.R and the permutation-tail path in R/OmicsBag.R: revised,
+  bounded-tail implementation of the GPD permutation acceleration strategy
+  used by VSOLassoBag. It adds validation, stable log-domain calculations,
+  fallbacks, and diagnostic reporting.
+
+The original VSOLassoBag source archive used for provenance review is
+VSOLassoBag-master.tar.gz, version 0.99.0, dated 2022-11-10. Original authors
+retain copyright in their contributions. OmicsBag modifications are identified
+in the affected source files and in the provenance statements above.
