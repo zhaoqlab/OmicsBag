@@ -8,20 +8,25 @@ For a first analysis, run the [RNA example](#select-features-from-your-own-rna-m
 
 ```mermaid
 flowchart TD
-    A{"How many assays?"} -->|"One"| B["Align assay and clinical samples"]
-    A -->|"Several"| C["Align samples and prefix feature IDs"]
-    C --> D["Choose block weights"]
-    B --> E["Choose learner and optional feature priors"]
-    D --> E
-    E --> F["Fit bootstrap models"]
-    F --> G{"Aggregate selections"}
-    G -->|"Frequency"| H["Count selections"]
-    G -->|"OOB"| I["Weight votes by OOB performance"]
-    H --> J["Rank features and apply CEP, PST or PERT"]
-    I --> K["Rank features and apply CEP or PST"]
-    J --> L["Inspect and export the panel"]
-    K --> L
+    A["Single assay"] --> C["Align samples"]
+    B["Paired assays"] --> D["Align blocks"]
+    D --> E["Prefix IDs"]
+    E --> F["Block weights"]
+
+    C --> G["Learner"]
+    F --> G
+    G --> H["Feature priors"]
+    H --> I["Bootstrap fits"]
+
+    I --> J["Frequency"]
+    I --> K["OOB weighting"]
+    J --> L["CEP / PST / PERT"]
+    K --> M["CEP / PST"]
+
+    L --> N["Export panel"]
+    M --> N
 ```
+
 
 | Task | Go to |
 | --- | --- |
