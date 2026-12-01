@@ -2,6 +2,12 @@
 
 OmicsBag selects features from single- and multi-omics data by aggregating regularized models across bootstrap samples. It returns a ranked feature table and a selected panel. Optional strategies incorporate omics block size, biological network evidence and out-of-bag (OOB) performance.
 
+[Installation](#installation) · [RNA example](#select-features-from-your-own-rna-matrix) · [Release v1.0.0](https://github.com/zhaoqlab/OmicsBag/releases/tag/v1.0.0)
+
+**Citation.** To cite the installed version of OmicsBag, run `citation("OmicsBag")` in R. For BibTeX, use `toBibtex(citation("OmicsBag"))`.
+
+**Issues.** For installation problems or unexpected results, include your OmicsBag version, a minimal reproducible example and the output of `sessionInfo()` in a [GitHub issue](https://github.com/zhaoqlab/OmicsBag/issues).
+
 ## Recommended workflow
 
 For a first analysis, run the [RNA example](#select-features-from-your-own-rna-matrix) and inspect its ranked features and selected panel. Use the branches below when your study has paired assays, external biological evidence or a reason to weight bootstrap votes by predictive performance.
@@ -44,10 +50,10 @@ Use R 4.3 or later. The following commands target the GitHub release and build t
 ```r
 install.packages(c("BiocManager", "remotes", "knitr", "rmarkdown"))
 BiocManager::install("SummarizedExperiment")
-remotes::install_github("likelet/OmicsBag", ref = "v1.0.0", build_vignettes = TRUE)
+remotes::install_github("zhaoqlab/OmicsBag", ref = "v1.0.0", build_vignettes = TRUE)
 ```
 
-Building the tutorials requires Pandoc. The main package includes the example CSVs. For automatic human network priors, download the matching companion archive from the [v1.0.0 release](https://github.com/likelet/OmicsBag/releases/tag/v1.0.0) and run the following from its download directory:
+Building the tutorials requires Pandoc. The main package includes the example CSVs. For automatic human network priors, download the matching companion archive from the [v1.0.0 release](https://github.com/zhaoqlab/OmicsBag/releases/tag/v1.0.0) and run the following from its download directory:
 
 ```r
 install.packages("OmicsBagNetworkData_1.0.0.tar.gz", repos = NULL, type = "source")
