@@ -50,7 +50,7 @@ have_network <- requireNamespace("OmicsBagNetworkData", quietly = TRUE)
 | `manual` | Selecting sources or fixing their proportions | Named sources and their resources |
 | `custom` | Combining your own evidence tables | Named list of custom sources and matching feature IDs |
 
-For automatic human priors, download `OmicsBagNetworkData_1.0.0.tar.gz` from the [matching release](https://github.com/likelet/OmicsBag/releases/tag/v1.0.0). From the download directory, install it once:
+For automatic human priors, download `OmicsBagNetworkData_1.0.0.tar.gz` from the [matching release](https://github.com/zhaoqlab/OmicsBag/releases/tag/v1.0.0). From the download directory, install it once:
 
 ```{r install, eval = FALSE}
 install.packages("OmicsBagNetworkData_1.0.0.tar.gz", repos = NULL, type = "source")

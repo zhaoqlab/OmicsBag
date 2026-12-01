@@ -18,10 +18,10 @@ Description: Bootstrap-based feature selection for multi-omics data with a
     feature mappings, generic user prior sources with TSV/CSV/JSON ingestion,
     optional companion-package human network snapshots, and exploratory or
     permutation-based selection inference. Optional public network resources
-    are distributed separately from <https://github.com/likelet/OmicsBag/releases>.
+    are distributed separately from <https://github.com/zhaoqlab/OmicsBag/releases>.
 License: GPL-3
-URL: https://github.com/likelet/OmicsBag
-BugReports: https://github.com/likelet/OmicsBag/issues
+URL: https://github.com/zhaoqlab/OmicsBag
+BugReports: https://github.com/zhaoqlab/OmicsBag/issues
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.3.0)
