@@ -1369,3 +1369,6 @@ Record the input files, sequence of sample IDs, R and package versions, seed, le
 omicsbag_session_info()
 saveRDS(list(lasso = lasso, elastic = elastic, folds = folds), "paired_models.rds")
 ```
+
+[![Release](https://img.shields.io/github/v/release/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag/releases)
+[![R package](https://img.shields.io/github/r-package/v/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag)
