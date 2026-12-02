@@ -9,7 +9,7 @@ Authors@R: c(
     person("Yihuan", "Li", role = "ctb"),
     person("Yulin", "Ye", role = "ctb"),
     person("Jiaqi", "Liang", role = "ctb", comment = "VSOLassoBag-derived components"),
-    person("Chaoye", "Wang", role = "ctb", comment = "VSOLassoBag-derived components") 
+    person("Chaoye", "Wang", role = "ctb", comment = "VSOLassoBag-derived components") )
 Description: Bootstrap-based feature selection for multi-omics data with a
     learner-adapter interface, Elastic Net/LASSO reference learner, optional
     out-of-bag performance weighting, omics block weights, biological network
