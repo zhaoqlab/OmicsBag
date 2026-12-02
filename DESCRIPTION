@@ -4,12 +4,12 @@ Title: Bootstrap Feature Selection with Multi-Omics Priors and OOB
         Weighting
 Version: 1.0.0
 Authors@R: c(
-    person("Hanlu", "Wei", role = c("aut", "cre"), email = "weihl@sysucc.org.cn"),
-    person("Jiaqi", "Liang", role = "ctb",
-           comment = "VSOLassoBag-derived components"),
-    person("Chaoye", "Wang", role = "ctb",
-           comment = "VSOLassoBag-derived components")
-    )
+    person("Qi", "Zhao", role = c("aut", "cre"), email = "zhaoqi@sysucc.org.cn"),
+    person("Hanlu", "Wei", role = c("aut")),
+    person("Yihuan", "Li", role = c("ctb")),
+    person("Yulin", "Ye", role = c("ctb")),
+    person("Jiaqi", "Liang", role = "ctb", comment = "VSOLassoBag-derived components"),
+    person("Chaoye", "Wang", role = "ctb", comment = "VSOLassoBag-derived components") 
 Description: Bootstrap-based feature selection for multi-omics data with a
     learner-adapter interface, Elastic Net/LASSO reference learner, optional
     out-of-bag performance weighting, omics block weights, biological network
