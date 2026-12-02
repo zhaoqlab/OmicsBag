@@ -5,9 +5,9 @@ Title: Bootstrap Feature Selection with Multi-Omics Priors and OOB
 Version: 1.0.0
 Authors@R: c(
     person("Qi", "Zhao", role = c("aut", "cre"), email = "zhaoqi@sysucc.org.cn"),
-    person("Hanlu", "Wei", role = c("aut")),
-    person("Yihuan", "Li", role = c("ctb")),
-    person("Yulin", "Ye", role = c("ctb")),
+    person("Hanlu", "Wei", role = "aut"),
+    person("Yihuan", "Li", role = "ctb"),
+    person("Yulin", "Ye", role = "ctb"),
     person("Jiaqi", "Liang", role = "ctb", comment = "VSOLassoBag-derived components"),
     person("Chaoye", "Wang", role = "ctb", comment = "VSOLassoBag-derived components") 
 Description: Bootstrap-based feature selection for multi-omics data with a
