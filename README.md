@@ -2,8 +2,8 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag/releases)
-[![R package](https://img.shields.io/github/r-package/v/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag)
+[![Release](https://img.shields.io/github/v/release/zhaoqlab/OmicsBag?include_prereleases)](https://github.com/zhaoqlab/OmicsBag/releases)
+[![R](https://img.shields.io/badge/R-%E2%89%A5%204.3-276DC3?logo=r&logoColor=white)](https://www.r-project.org/)
 
 OmicsBag selects features from single- and multi-omics data by aggregating regularized models across bootstrap samples. It returns a ranked feature table and a selected panel. Optional strategies incorporate omics block size, biological network evidence and out-of-bag (OOB) performance.
 
