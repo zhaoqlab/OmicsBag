@@ -2,8 +2,8 @@
 
 [English](README.md) | **简体中文**
 
-[![Release](https://img.shields.io/github/v/release/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag/releases)
-[![R package](https://img.shields.io/github/r-package/v/zhaoqlab/OmicsBag)](https://github.com/zhaoqlab/OmicsBag)
+[![Release](https://img.shields.io/github/v/release/zhaoqlab/OmicsBag?include_prereleases)](https://github.com/zhaoqlab/OmicsBag/releases)
+[![R](https://img.shields.io/badge/R-%E2%89%A5%204.3-276DC3?logo=r&logoColor=white)](https://www.r-project.org/)
 
 OmicsBag 通过对 Bootstrap 重采样数据拟合正则化模型并聚合其结果，从单组学和多组学数据中筛选特征。软件返回特征排序表和入选特征集合（panel），并提供可选策略，将组学块规模、生物学网络证据及袋外（out-of-bag，OOB）预测性能纳入特征选择过程。
 
