@@ -199,17 +199,15 @@ Save the fits, fold IDs and `sessionInfo()` alongside the input files. Panel sta
 
 ## Continuous and survival outcomes
 
-For a continuous outcome, supply a numeric clinical column. For survival, supply time followed by event status (1 = event, 0 = censored), and use a consistent time unit. These templates use your own clinical CSVs and the RNA matrix imported above.
+The same pretreatment RNA matrix and patient-level clinical table can be used for all three outcome types. In this example, `clinical` already contains the numeric `tumor_change_pct` outcome and the survival columns `pfs_time` and `pfs_status`. Use a consistent time unit; here `pfs_status = 1` denotes progression or death and `0` denotes right-censoring.
 
 ```{r outcomes, eval = FALSE}
-continuous <- read.csv("clinical_continuous.csv", row.names = 1)
 fit_measurement <- OmicsBag(
-  make_se(rna, continuous), outcome = "measurement", family = "gaussian",
+  se, outcome = "tumor_change_pct", family = "gaussian",
   bootstrap_replicates = 100, seed = 1
 )
-survival <- read.csv("clinical_survival.csv", row.names = 1)
 fit_survival <- OmicsBag(
-  make_se(rna, survival), outcome = c("time", "status"), family = "cox",
+  se, outcome = c("pfs_time", "pfs_status"), family = "cox", cox_event = 1,
   bootstrap_replicates = 100, seed = 1
 )
 ```
