@@ -1129,7 +1129,7 @@ fit <- OmicsBag(
   network_sources = c("my_interactions", "STRING"),
   network_source_weights = c(
     my_interactions = 1/2,
-    STRING = 1/2,
+    STRING = 1/2
   ),
   custom_sources = list(my_interactions = my_interactions),
   feature_mapping = "feature_mapping.tsv",
