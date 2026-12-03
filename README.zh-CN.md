@@ -886,6 +886,7 @@ fit_custom_plus_built_in <- OmicsBag(
   family = "binomial",
   positive_class = "R",
   network_prior = "manual",
+  omics_type = "RNA",
   network_sources = c("my_interactions", "STRING", "Reactome"),
   network_source_weights = c(
     my_interactions = 1/3,
@@ -893,12 +894,15 @@ fit_custom_plus_built_in <- OmicsBag(
     Reactome = 1/3
   ),
   custom_sources = list(my_interactions = my_interactions),
-  # STRING and Reactome are discovered from OmicsBagNetworkData.
   feature_mapping = "feature_mapping.tsv",
   network_source_error_action = "error",
-  bootstrap_replicates = 100,
+  bootstrap_replicates = 20,
   seed = 1
 )
+
+fit_custom_plus_built_in$network_audit$source_summary
+head(fit_custom_plus_built_in$network_prior$weights)
+omicsbag_selected_features(fit_custom_plus_built_in)
 ```
 
 自定义来源不得使用 `STRING`、`KEGG` 或 `Reactome` 等内置名称。若希望使用其他组合，请修改上述完整 `OmicsBag()` 调用中与来源相关的三个参数，而不是将这些参数作为独立赋值语句运行。
