@@ -353,23 +353,6 @@ Stabilized 先验利用各组学块的候选特征数量。在此示例中，规
 
 这些数值是组学块层面的规模先验权重，而非网络来源权重或特征选择频数。较高的特征先验权重对应较低的相对模型惩罚，并不要求最终特征集合中 RNA 和蛋白组特征达到特定数量或比例。
 
-比较启用规模先验前后的选择频数：
-```r
-comparison <- merge(
-  multi_baseline$results[, c("feature", "frequency")],
-  multi$results[, c("feature", "frequency")],
-  by = "feature", all = TRUE,
-  suffixes = c("_baseline", "_prior")
-)
-
-comparison[is.na(comparison)] <- 0
-comparison$delta_frequency <-
-  comparison$frequency_prior - comparison$frequency_baseline
-
-comparison[order(-comparison$delta_frequency), ]
-```
-在本示例中，规模先验使 PROTEIN::AKT1 和 PROTEIN::MAPK1 的选择频数分别由 13 增至 16 和由 2 增至 4，同时保持了相近的平均 Bootstrap 模型大小（9.45 vs. 9.20）。最终特征集合由共识排序及相应的截断规则共同确定。
-
 #### 自定义组学规模先验权重
 
 若希望手动设定组学块的相对权重，使用 `size_prior = "custom"`。`omics_weights` 的名称必须与整合时定义的组学块名称一致，每个组学块对应一个正值。以下示例使用 RNA 和 PROTEIN：
