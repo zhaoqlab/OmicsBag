@@ -198,6 +198,8 @@ because tie-handling capabilities can differ between dependency versions.
 
 For your own data, specify the follow-up time and event-status columns, in that order, through `outcome`. Set `cox_event` to the value in the status column that denotes an observed event, not the column name. For example, use `cox_event = 1` for 0/1 coding, `cox_event = "event"` for "censored"/"event", or `cox_event = "died"` for "alive"/"died" in an overall survival analysis. OmicsBag encodes the specified label as 1 (event) and the other status as 0 (no observed event). Use a consistent time unit and handle missing values in the selected outcome before fitting.
 
+Troubleshooting: If convergence warnings occur during Cox model fitting, we recommend using glmnet ≥ 5.2, which includes a numerical correction for Efron's method of handling tied event times. Alternatively, specify the Breslow approximation using learner = omicsbag_glmnet(cox_ties = "breslow").
+
 ### Configure the learner
 
 The default learner uses LASSO (`alpha = 1`) and selects `lambda.min` by four-fold internal cross-validation. For Elastic Net, choose a fixed alpha between zero and one. The example uses five inner folds and the largest lambda within one standard error of the minimum cross-validation error. Alpha controls the L1/L2 penalty mixture. Feature and block priors control relative penalties across features.
