@@ -332,11 +332,9 @@ multi_baseline <- OmicsBag(
 omicsbag_selected_features(multi_baseline)
 ```
 
-#### Enable the omics-size prior
+#### Joint analysis with an omics-size prior
 
-The default `size_prior = "none"` leaves block-size adjustment disabled. Use `"stabilized"` for a correction based on eligible feature counts, or `"custom"` for user-specified block weights. The stabilized strength `size_gamma` ranges from 0 to 1 (default 0.25; 0 gives no size adjustment).
-
-The two TP53 measurements retain distinct IDs (`RNA::TP53` and `PROTEIN::TP53`). Pass `blocks$omics_groups` to associate each feature with its block.
+By default, `size_prior = "none"` disables omics-block size correction. Set `size_prior = "stabilized"` to adjust relative feature penalization according to the number of eligible features in each omics block. The correction strength is controlled by `size_gamma`, which ranges from 0 to 1 (default: 0.25). A value of 0 disables size correction.
 
 ```r
 multi <- OmicsBag(
@@ -344,47 +342,68 @@ multi <- OmicsBag(
   omics_groups = blocks$omics_groups, size_prior = "stabilized", size_gamma = 0.25,
   bootstrap_replicates = 20, seed = 1
 )
+
 multi$settings$size_prior_block_weights
 ```
 
-The stabilized prior uses the number of candidate features in each block. In this example it gives the smaller protein block a higher prior weight. To fit the same integrated data with ordinary penalties, use `size_prior = "none"`.
+In this example, the smaller protein block receives a higher prior weight.
 
-| Block | Candidate features | Prior weight |
-| --- | ---: | ---: |
+| Omics block | Candidate features | Prior weight |
+|---|---:|---:|
 | RNA | 16 | 0.9167 |
 | PROTEIN | 4 | 1.0833 |
 
-These are block-level size-prior weights, not network-source weights or
-selection frequencies. A higher feature prior means a lower relative model
-penalty for that feature. It does not require the final panel to contain a
-particular number or proportion of RNA and protein features.
+Higher prior weights correspond to lower relative penalties, thereby modulating feature competition across omics blocks.
 
-#### Custom omics-size prior weights
+#### Comparing results before and after size correction
 
-Use `size_prior = "custom"` to set relative block weights manually. The names in `omics_weights` must match the block names defined during integration, and each block requires one positive value. The following example uses RNA and PROTEIN:
+Compare feature selection frequencies before and after applying the omics-size prior:
 
 ```r
-custom_size <- OmicsBag(
-  make_se(t(blocks$matrix), clinical), outcome = "response", family = "binomial",
-  positive_class = "R", omics_groups = blocks$omics_groups,
-  size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5),
-  bootstrap_replicates = 20, seed = 1
+comparison <- merge(
+  multi_baseline$results[, c("feature", "frequency")],
+  multi$results[, c("feature", "frequency")],
+  by = "feature", all = TRUE,
+  suffixes = c("_baseline", "_prior")
 )
-custom_size$settings$size_prior_block_weights
+
+comparison$frequency_baseline[is.na(comparison$frequency_baseline)] <- 0
+comparison$frequency_prior[is.na(comparison$frequency_prior)] <- 0
+
+comparison$delta_frequency <-
+  comparison$frequency_prior - comparison$frequency_baseline
+
+comparison[order(-comparison$delta_frequency), ]
 ```
 
-#### Inspect and export the result
+The following table illustrates changes in selection frequency for representative features.
+
+| Feature | Baseline | Size prior | Difference |
+|---|---:|---:|---:|
+| PROTEIN::AKT1 | 13 | 16 | +3 |
+| PROTEIN::MAPK1 | 2 | 4 | +2 |
+| PROTEIN::TP53 | 20 | 20 | 0 |
+| PROTEIN::EGFR | 20 | 20 | 0 |
+| RNA::AKT1 | 13 | 11 | −2 |
+| RNA::BRAF | 6 | 4 | −2 |
+
+In this example, the omics-size prior increased the selection frequencies of several protein features while maintaining a comparable mean bootstrap model size (9.45 vs. 9.20). These changes illustrate how the size prior modulates feature competition across omics blocks.
+
+#### Inspecting and exporting results
+
+Inspect the consensus feature ranking and extract the final set of selected features:
 
 ```r
 head(multi$results[, c("feature", "frequency", "score")])
+
 selected <- omicsbag_selected_features(multi)
-writeLines(selected, "selected_features.txt")
+selected
 ```
 
-The first six rows of the ranked table from the example are shown below. With the default frequency aggregation, `frequency` counts bootstrap fits selecting the feature and `score` equals that count. The table is a ranking; the selection rule determines the final panel.
+The following table shows the first six rows of the ranked results. Under the default Frequency aggregation, `frequency` represents the number of bootstrap fits in which a feature was selected, and `score` equals this selection frequency.
 
-| feature | frequency | score |
-| --- | ---: | ---: |
+| Feature | Frequency | Score |
+|---|---:|---:|
 | RNA::TP53 | 20 | 20 |
 | RNA::MYC | 20 | 20 |
 | PROTEIN::TP53 | 20 | 20 |
@@ -392,22 +411,40 @@ The first six rows of the ranked table from the example are shown below. With th
 | PROTEIN::AKT1 | 16 | 16 |
 | RNA::STAT3 | 12 | 12 |
 
-The exported `selected_features.txt` contains the 11 selected IDs, one per line:
+In this example, the default CEP rule selected four features without size correction and eleven features after applying the omics-size prior. The final feature set is determined by the consensus ranking and the corresponding cutoff.
 
-```text
-RNA::TP53
-RNA::MYC
-PROTEIN::TP53
-PROTEIN::EGFR
-PROTEIN::AKT1
-RNA::STAT3
-RNA::PIK3CA
-RNA::AKT1
-RNA::SMAD4
-RNA::PTEN
-RNA::JAK1
+Export the selected features and the complete ranking:
+
+```r
+writeLines(selected, "selected_features.txt")
+
+write.csv(
+  multi$results, "feature_ranking.csv",
+  row.names = FALSE
+)
 ```
 
+The `selected_features.txt` file contains the selected feature IDs, one per line. The `feature_ranking.csv` file contains the complete ranking of returned candidate features and the associated selection information.
+
+#### Custom omics-size prior weights
+
+In addition to calculating weights from omics-block sizes, users can manually specify relative block weights by setting `size_prior = "custom"`.
+
+The names in `omics_weights` must match the omics-block names defined during data integration, and each block must be assigned a positive weight. The following example assigns relative weights of 1 and 1.5 to RNA and PROTEIN, respectively.
+
+```r
+custom_size <- OmicsBag(
+  se_multi, outcome = "response", family = "binomial", positive_class = "R",
+  omics_groups = blocks$omics_groups,
+  size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5),
+  bootstrap_replicates = 20, seed = 1
+)
+
+custom_size$settings$size_prior_block_weights
+omicsbag_selected_features(custom_size)
+```
+
+Custom block weights allow users to incorporate research objectives, omics data quality, or prior biological knowledge into the feature selection process.
 ### 2.2 Network priors
 
 #### Install the companion data package
