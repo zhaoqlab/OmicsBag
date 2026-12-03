@@ -458,10 +458,10 @@ packageVersion("OmicsBagNetworkData")
 也可直接使用 GitHub Release 的附件 URL 远程安装，无需手动下载。由于数据包较大，下面适当延长下载超时；本地安装和远程安装任选其一。
 
 ```r
-options(timeout = max(600, getOption("timeout")))
-install.packages(
+options(timeout = max(1200, getOption("timeout")))
+remotes::install_url(
   "https://github.com/zhaoqlab/OmicsBag/releases/download/v1.0.0/OmicsBagNetworkData_1.0.0.tar.gz",
-  repos = NULL, type = "source"
+  upgrade = "never"
 )
 ```
 
