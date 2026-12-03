@@ -837,61 +837,44 @@ are different:
 - In the manual examples below, `network_source_error_action = "error"`
   makes a source failure stop the fit rather than exclude that source.
 
-### Manual source mixtures
+### Manually combining network sources
 
-#### Combining packaged and local sources with fixed weights
+#### Combining built-in sources using fixed weights
 
-`auto` uses the package's fixed assay-specific profile, so it does not accept
-an explicit source list or source weights. If you want to combine packaged
-resources with a local database, use `network_prior = "manual"`. Manual mode
-still discovers omitted source paths from `OmicsBagNetworkData`; it does not
-mean that every source directory must be supplied by the user.
+The `auto` mode uses predefined omics-specific network profiles. Set `network_prior = "manual"` to select network sources and specify their relative weights. Manual mode can discover built-in network resources from the installed `OmicsBagNetworkData` package.
 
-For example, the following requests **STRING = 1/2, Reactome = 1/4, and
-KEGG = 1/4** for the RNA example:
+The following example reuses the RNA data and feature mapping prepared above and assigns weights of 3/4 and 1/4 to STRING and Reactome, respectively.
 
 ```r
 fit_mixed_sources <- OmicsBag(
-  data = se,
-  outcome = "response",
-  family = "binomial",
-  positive_class = "R",
-  network_prior = "manual",
-  network_sources = c("STRING", "Reactome", "KEGG"),
-  network_source_weights = c(
-    STRING = 1/2,
-    Reactome = 1/4,
-    KEGG = 1/4
-  ),
-  # Only KEGG is supplied locally. STRING and Reactome are discovered from
-  # the installed OmicsBagNetworkData package.
-  network_snapshots = c(
-    KEGG = "snapshots/KEGG_human"
-  ),
-  feature_mapping = "feature_mapping.tsv",
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "manual", omics_type = "RNA",
+  network_sources = c("STRING", "Reactome"),
+  network_source_weights = c(STRING = 0.75, Reactome = 0.25),
+  feature_mapping = mapping,
   network_source_error_action = "error",
-  bootstrap_replicates = 100,
-  seed = 1
+  bootstrap_replicates = 20, seed = 1
 )
+
+fit_mixed_sources$network_audit$source_summary
+head(fit_mixed_sources$network_prior$weights)
+omicsbag_selected_features(fit_mixed_sources)
 ```
 
-This requires the public data package to contain usable STRING and Reactome
-snapshots. If it is not installed, provide readable local directories for all
-three sources. The named `network_snapshots` entries are source-specific
-overrides; they do not replace the other automatically discovered resources.
-In manual mode, requested applicable sources must be available and pass the
-coverage threshold. Inspect
-`fit_mixed_sources$network_audit$source_summary` to verify the retained source
-and its effective weight.
+When both sources are retained, their effective weights are:
 
-When the source mixture differs by omics block, pass named lists for
-`network_sources` and `network_source_weights` inside the same `OmicsBag()`
-call. The weights are normalized within each block. A zero weight is not
-accepted; omit a source from that block instead. The names in
-`network_source_weights` must match the selected sources exactly.
-Here, `effective_weight` is the retained source's contribution within one
-omics block. It is different from the feature-level `prior_weight`, the
-block-level size-prior weight, and the bootstrap `frequency` or OOB `score`.
+| Network source | Effective weight |
+|---|---:|
+| STRING | 0.75 |
+| Reactome | 0.25 |
+
+The `network_source_weights` argument accepts a named vector of positive values and automatically normalizes the weights. Thus, `c(STRING = 3, Reactome = 1)` is equivalent to the configuration above. Weight names should match the selected source names. To omit a source, remove it from both the source list and the weight vector.
+
+When different omics blocks require different source combinations, supply named lists to `network_sources` and `network_source_weights` to specify the sources and relative weights for each block. Weights are normalized independently within each omics block.
+
+The `effective_weight` column in `source_summary` represents the contribution of each retained source within its omics block. The `network_prior$weights` component returns the feature-level network prior weights after evidence transformation and integration.
+
+Manual mode also supports local database resources and source-specific snapshot overrides through `network_snapshots`. See [Local database snapshot formats](#local-database-snapshot-formats) for details.
 
 #### Combining a custom source with built-in databases
 
