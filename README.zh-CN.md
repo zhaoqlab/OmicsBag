@@ -260,6 +260,7 @@ omicsbag_selected_features(en_auto)
 如果希望使用自定义组学块名称，可以直接在命名列表中设置：
 
 ```r
+protein <- read_assay(file.path(example_dir, "protein.csv"))
 named_blocks <- integrate_omics_data(
   list(
     transcriptome = t(rna),
