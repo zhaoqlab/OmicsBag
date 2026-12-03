@@ -462,10 +462,10 @@ packageVersion("OmicsBagNetworkData")
 Alternatively, install directly from the GitHub Release asset URL without manually downloading the archive. The data package is large, so the example increases the download timeout. Choose either local or remote installation.
 
 ```r
-options(timeout = max(600, getOption("timeout")))
-install.packages(
+options(timeout = max(1200, getOption("timeout")))
+remotes::install_url(
   "https://github.com/zhaoqlab/OmicsBag/releases/download/v1.0.0/OmicsBagNetworkData_1.0.0.tar.gz",
-  repos = NULL, type = "source"
+  upgrade = "never"
 )
 ```
 
