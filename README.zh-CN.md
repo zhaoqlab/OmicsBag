@@ -1422,32 +1422,3 @@ fit_with_disease_network <- OmicsBag(
 
 通过 `network_snapshots` 传入仓库根目录或其 `hetnet/tsv` 子目录。Hetionet 具有疾病特异性，不属于任何默认自动配置。显式提供 `hetionet_disease_id` 和可读的本地 Hetionet 快照时，也可在适用的基因层面组学块中通过 `auto` 启用。
 
-## 5. 可复现性
-
-进行配对的基学习器比较时，复用相同的样本级交叉验证折分配及 Bootstrap 抽样结果。下方两个拟合的区别在于 alpha 值。
-
-```r
-set.seed(41)
-folds <- integer(ncol(se))
-for (ids in split(seq_along(folds), clinical[colnames(se), "response"])) {
-  folds[ids] <- sample(rep(1:5, length.out = length(ids)))
-}
-lasso <- OmicsBag(
-  se, outcome = "response", family = "binomial", positive_class = "R",
-  nfolds = 5, foldid = folds, keep_bootstrap_indices = TRUE,
-  bootstrap_replicates = 20, seed = 1
-)
-elastic <- OmicsBag(
-  se, outcome = "response", family = "binomial", positive_class = "R",
-  learner = omicsbag_glmnet(alpha = 0.5), nfolds = 5, foldid = folds,
-  bootstrap_indices = lasso$bootstrap$indices, bootstrap_replicates = 20, seed = 1
-)
-lapply(list(LASSO = lasso, elastic_net = elastic), omicsbag_selected_features)
-```
-
-请随结果记录输入文件、样本 ID 顺序、R 及软件包版本、随机种子、基学习器设置和网络快照标识符。
-
-```r
-omicsbag_session_info()
-saveRDS(list(lasso = lasso, elastic = elastic, folds = folds), "paired_models.rds")
-```
