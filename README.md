@@ -907,6 +907,7 @@ fit_custom_plus_built_in <- OmicsBag(
   family = "binomial",
   positive_class = "R",
   network_prior = "manual",
+  omics_type = "RNA",
   network_sources = c("my_interactions", "STRING", "Reactome"),
   network_source_weights = c(
     my_interactions = 1/3,
@@ -914,12 +915,15 @@ fit_custom_plus_built_in <- OmicsBag(
     Reactome = 1/3
   ),
   custom_sources = list(my_interactions = my_interactions),
-  # STRING and Reactome are discovered from OmicsBagNetworkData.
   feature_mapping = "feature_mapping.tsv",
   network_source_error_action = "error",
-  bootstrap_replicates = 100,
+  bootstrap_replicates = 20,
   seed = 1
 )
+
+fit_custom_plus_built_in$network_audit$source_summary
+head(fit_custom_plus_built_in$network_prior$weights)
+omicsbag_selected_features(fit_custom_plus_built_in)
 ```
 
 The custom source name must not reuse a built-in name such as `STRING`,
