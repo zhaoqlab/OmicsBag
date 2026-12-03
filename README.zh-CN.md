@@ -820,40 +820,42 @@ report$source_summary[, c("source", "coverage", "status", "effective_weight")]
 
 ### 手动组合网络来源
 
-#### 使用固定权重组合内置及本地来源
+#### 使用固定权重组合内置来源
 
-`auto` 使用软件包预设的组学特异性配置，因此不接受显式的来源列表或来源权重。如果希望组合内置资源与本地数据库，请使用 `network_prior = "manual"`。手动模式仍可从 `OmicsBagNetworkData` 自动发现未指定路径的来源，无需为每个来源均提供目录。
+`auto` 使用软件包预设的组学特异性配置。如果希望自行选择网络来源及其相对权重，请使用 `network_prior = "manual"`。手动模式可从已安装的 `OmicsBagNetworkData` 中自动发现内置网络资源。
 
-例如，下方单组学 RNA 示例指定 **STRING = 1/2、Reactome = 1/4、KEGG = 1/4**：
+以下示例沿用前面构建的 RNA 数据及特征映射表，将 STRING 和 Reactome 的权重分别设为 3/4 和 1/4。
 
 ```r
 fit_mixed_sources <- OmicsBag(
-  data = se,
-  outcome = "response",
-  family = "binomial",
-  positive_class = "R",
-  network_prior = "manual",
-  network_sources = c("STRING", "Reactome", "KEGG"),
-  network_source_weights = c(
-    STRING = 1/2,
-    Reactome = 1/4,
-    KEGG = 1/4
-  ),
-  # Only KEGG is supplied locally. STRING and Reactome are discovered from
-  # the installed OmicsBagNetworkData package.
-  network_snapshots = c(
-    KEGG = "snapshots/KEGG_human"
-  ),
-  feature_mapping = "feature_mapping.tsv",
+  se, outcome = "response", family = "binomial", positive_class = "R",
+  network_prior = "manual", omics_type = "RNA",
+  network_sources = c("STRING", "Reactome"),
+  network_source_weights = c(STRING = 0.75, Reactome = 0.25),
+  feature_mapping = mapping,
   network_source_error_action = "error",
-  bootstrap_replicates = 100,
-  seed = 1
+  bootstrap_replicates = 20, seed = 1
 )
+
+fit_mixed_sources$network_audit$source_summary
+head(fit_mixed_sources$network_prior$weights)
+omicsbag_selected_features(fit_mixed_sources)
 ```
 
-该示例要求公开数据包包含可用的 STRING 和 Reactome 快照。若未安装数据包，则需为三个来源均提供可读的本地目录。命名的 `network_snapshots` 条目仅覆盖相应来源，不会替换其他自动发现的资源。手动模式中，指定且适用的来源均须可用且通过覆盖率阈值。查看 `fit_mixed_sources$network_audit$source_summary` 以确认保留来源及实际生效权重。
+当两个来源均被保留时，其实际生效权重如下：
 
-当不同组学块需要不同的来源组合时，在同一次 `OmicsBag()` 调用中将 `network_sources` 和 `network_source_weights` 设置为命名列表。权重在各组学块内归一化。不接受零权重；若无需某个来源，应将其从对应组学块中移除。`network_source_weights` 的名称必须与选定来源完全一致。此处 `effective_weight` 表示保留来源在单个组学块内的贡献，与特征层面的 `prior_weight`、组学块规模先验权重以及 Bootstrap `frequency` 或 OOB `score` 不同。
+| 网络来源 | 实际生效权重 |
+|---|---:|
+| STRING | 0.75 |
+| Reactome | 0.25 |
+
+`network_source_weights` 接受命名的正数向量，软件自动将权重归一化，因此 `c(STRING = 3, Reactome = 1)` 与上述权重配置等价。权重名称应与选定的来源名称一致。若无需使用某个来源，直接将其从来源列表及权重向量中移除。
+
+当不同组学块需要不同的来源组合时，可将 `network_sources` 和 `network_source_weights` 设置为命名列表，分别指定各组学块的网络来源及相对权重。权重在各组学块内独立归一化。
+
+`source_summary` 中的 `effective_weight` 表示网络来源在所属组学块内的实际贡献；`network_prior$weights` 则返回转换并组合后的特征层面网络先验权重。
+
+手动模式还支持通过 `network_snapshots` 引入本地数据库资源或覆盖指定来源的快照路径，具体配置见[本地数据库快照格式](#本地数据库快照格式)。
 
 #### 将自定义来源与内置数据库结合
 
