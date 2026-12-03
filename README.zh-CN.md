@@ -329,9 +329,7 @@ omicsbag_selected_features(multi_baseline)
 
 #### 启用组学规模先验
 
-默认 `size_prior = "none"`，即不启用组学块规模校正。使用 `"stabilized"` 可根据符合条件的特征数量进行校正，使用 `"custom"` 可指定自定义组学块权重。校正强度 `size_gamma` 的范围为 0–1（默认 0.25；设置为 0 时不进行规模校正）。
-
-两个 TP53 测量值分别保留独立 ID（`RNA::TP53` 和 `PROTEIN::TP53`）。传入 `blocks$omics_groups`，将各特征与所属组学块关联。
+默认 `size_prior = "none"`，即不启用组学块规模校正。设置 `size_prior = "stabilized"` 可根据各组学块中符合条件的候选特征数量调整相对惩罚。校正强度由 `size_gamma` 控制，取值范围为 0–1（默认 0.25；设置为 0 时不进行规模校正）。
 
 ```r
 multi <- OmicsBag(
@@ -339,46 +337,68 @@ multi <- OmicsBag(
   omics_groups = blocks$omics_groups, size_prior = "stabilized", size_gamma = 0.25,
   bootstrap_replicates = 20, seed = 1
 )
+
 multi$settings$size_prior_block_weights
 ```
 
-Stabilized 先验利用各组学块的候选特征数量。在此示例中，规模较小的蛋白组块获得较高的先验权重。若希望对相同整合数据使用普通惩罚，则设置 `size_prior = "none"`。
-
-
+在本示例中，规模较小的蛋白组块获得较高的先验权重。
 
 | 组学块 | 候选特征数 | 先验权重 |
-| --- | ---: | ---: |
+|---|---:|---:|
 | RNA | 16 | 0.9167 |
 | PROTEIN | 4 | 1.0833 |
 
-这些数值是组学块层面的规模先验权重，而非网络来源权重或特征选择频数。较高的特征先验权重对应较低的相对模型惩罚，并不要求最终特征集合中 RNA 和蛋白组特征达到特定数量或比例。
+较高的先验权重对应较低的相对模型惩罚，从而调节不同组学块中特征之间的选择竞争。
 
-#### 自定义组学规模先验权重
+#### 比较规模校正前后的结果
 
-若希望手动设定组学块的相对权重，使用 `size_prior = "custom"`。`omics_weights` 的名称必须与整合时定义的组学块名称一致，每个组学块对应一个正值。以下示例使用 RNA 和 PROTEIN：
+比较启用组学规模先验前后的特征选择频数：
 
 ```r
-custom_size <- OmicsBag(
-  make_se(t(blocks$matrix), clinical), outcome = "response", family = "binomial",
-  positive_class = "R", omics_groups = blocks$omics_groups,
-  size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5),
-  bootstrap_replicates = 20, seed = 1
+comparison <- merge(
+  multi_baseline$results[, c("feature", "frequency")],
+  multi$results[, c("feature", "frequency")],
+  by = "feature", all = TRUE,
+  suffixes = c("_baseline", "_prior")
 )
-custom_size$settings$size_prior_block_weights
+
+comparison$frequency_baseline[is.na(comparison$frequency_baseline)] <- 0
+comparison$frequency_prior[is.na(comparison$frequency_prior)] <- 0
+
+comparison$delta_frequency <-
+  comparison$frequency_prior - comparison$frequency_baseline
+
+comparison[order(-comparison$delta_frequency), ]
 ```
+
+下表展示部分特征在规模校正前后的选择频数。
+
+| Feature | Baseline | Size prior | Difference |
+|---|---:|---:|---:|
+| PROTEIN::AKT1 | 13 | 16 | +3 |
+| PROTEIN::MAPK1 | 2 | 4 | +2 |
+| PROTEIN::TP53 | 20 | 20 | 0 |
+| PROTEIN::EGFR | 20 | 20 | 0 |
+| RNA::AKT1 | 13 | 11 | −2 |
+| RNA::BRAF | 6 | 4 | −2 |
+
+在本示例中，组学规模先验提高了部分蛋白组特征的选择频数，同时保持了相近的平均 Bootstrap 模型大小（9.45 vs. 9.20），体现了规模先验对跨组学特征选择竞争的调节作用。
 
 #### 查看与导出结果
 
+查看特征的共识排序，并提取最终筛选出的特征：
+
 ```r
 head(multi$results[, c("feature", "frequency", "score")])
+
 selected <- omicsbag_selected_features(multi)
-writeLines(selected, "selected_features.txt")
+selected
 ```
 
-下表展示该示例特征排序表的前六行。在默认 Frequency 聚合下，`frequency` 统计选中该特征的 Bootstrap 拟合次数，`score` 与该频数相等。表格提供排序结果，最终特征集合由所选筛选规则确定。
+下表展示特征排序结果的前六行。在默认 Frequency 聚合下，`frequency` 统计选中该特征的 Bootstrap 拟合次数，`score` 与该频数相等。
 
-| feature | frequency | score |
-| --- | ---: | ---: |
+| Feature | Frequency | Score |
+|---|---:|---:|
 | RNA::TP53 | 20 | 20 |
 | RNA::MYC | 20 | 20 |
 | PROTEIN::TP53 | 20 | 20 |
@@ -386,21 +406,40 @@ writeLines(selected, "selected_features.txt")
 | PROTEIN::AKT1 | 16 | 16 |
 | RNA::STAT3 | 12 | 12 |
 
-导出的 `selected_features.txt` 包含 11 个入选特征 ID，每行一个：
+在本示例中，默认 CEP 筛选规则在不启用规模先验时筛选出 4 个特征，启用规模先验后筛选出 11 个特征。最终特征集合取决于共识排序及相应的截断位置。
 
-```text
-RNA::TP53
-RNA::MYC
-PROTEIN::TP53
-PROTEIN::EGFR
-PROTEIN::AKT1
-RNA::STAT3
-RNA::PIK3CA
-RNA::AKT1
-RNA::SMAD4
-RNA::PTEN
-RNA::JAK1
+将最终筛选出的特征及完整排序结果分别导出：
+
+```r
+writeLines(selected, "selected_features.txt")
+
+write.csv(
+  multi$results, "feature_ranking.csv",
+  row.names = FALSE
+)
 ```
+
+`selected_features.txt` 包含最终入选的特征 ID，每行一个；`feature_ranking.csv` 包含完整的特征排序及筛选信息。
+
+#### 自定义组学规模先验权重
+
+除根据组学块规模自动计算权重外，还可以设置 `size_prior = "custom"` 手动指定各组学块的相对权重。
+
+`omics_weights` 的名称必须与整合时定义的组学块名称一致，每个组学块对应一个正值。以下示例将 RNA 和 PROTEIN 的相对权重分别设置为 1 和 1.5。
+
+```r
+custom_size <- OmicsBag(
+  se_multi, outcome = "response", family = "binomial", positive_class = "R",
+  omics_groups = blocks$omics_groups,
+  size_prior = "custom", omics_weights = c(RNA = 1, PROTEIN = 1.5),
+  bootstrap_replicates = 20, seed = 1
+)
+
+custom_size$settings$size_prior_block_weights
+omicsbag_selected_features(custom_size)
+```
+
+用户可以根据研究目标、组学数据质量或已有生物学知识设置相对权重。
 
 ### 2.2 网络先验
 
