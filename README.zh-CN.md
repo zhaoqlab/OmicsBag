@@ -1115,7 +1115,9 @@ feature_id	set_id
 TP53	DNA_REPAIR
 EGFR	RTK_SIGNALING
 KRAS	MAPK_SIGNALING
+```
 
+```r
 pathways <- data.frame(
   feature_id = c("TP53", "EGFR", "KRAS"),
   set_id = c("DNA_REPAIR", "RTK_SIGNALING", "MAPK_SIGNALING")
@@ -1133,7 +1135,9 @@ write.table(
 DNA_REPAIR	DNA repair genes	TP53	BRCA1	ATM
 RTK_SIGNALING	Receptor tyrosine kinase genes	EGFR	ERBB2	GRB2
 MAPK_SIGNALING	MAPK pathway genes	KRAS	BRAF	MAP2K1
+```
 
+```r
 gmt <- c(
   "DNA_REPAIR\tDNA repair genes\tTP53\tBRCA1\tATM",
   "RTK_SIGNALING\tReceptor tyrosine kinase genes\tEGFR\tERBB2\tGRB2",
@@ -1172,7 +1176,9 @@ pathway_source <- omicsbag_custom_source(
 regulator_id	target_id	score
 miR-21	PTEN	-0.68
 miR-21	TP53	-0.42
+```
 
+```r
 regulatory_scores <- data.frame(
   regulator_id = c("miR-21", "miR-21"),
   target_id = c("PTEN", "TP53"),
@@ -1208,7 +1214,9 @@ feature_id	score
 TP53	0.91
 EGFR	0.76
 KRAS	0.44
+```
 
+```r
 feature_scores <- data.frame(
   feature_id = c("TP53", "EGFR", "KRAS"),
   score = c(0.91, 0.76, 0.44)
