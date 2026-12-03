@@ -1077,6 +1077,19 @@ source_id	target_id	weight
 TP53	MDM2	0.92
 EGFR	GRB2	0.85
 KRAS	BRAF	0.80
+
+```r
+# Interaction evidence
+interactions <- data.frame(
+  source_id = c("TP53", "EGFR", "KRAS"),
+  target_id = c("MDM2", "GRB2", "BRAF"),
+  weight = c(0.92, 0.85, 0.80)
+)
+
+write.table(
+  interactions, "my_interactions.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 Read it and use it as a custom source:
@@ -1137,6 +1150,18 @@ EGFR	RTK_SIGNALING
 KRAS	MAPK_SIGNALING
 ```
 
+```r
+pathways <- data.frame(
+  feature_id = c("TP53", "EGFR", "KRAS"),
+  set_id = c("DNA_REPAIR", "RTK_SIGNALING", "MAPK_SIGNALING")
+)
+
+write.table(
+  pathways, "my_pathways.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+```
+
 A larger collection can be stored as a GMT file, with one set per line:
 
 ```text
@@ -1145,6 +1170,15 @@ RTK_SIGNALING	Receptor tyrosine kinase genes	EGFR	ERBB2	GRB2
 MAPK_SIGNALING	MAPK pathway genes	KRAS	BRAF	MAP2K1
 ```
 
+```r
+gmt <- c(
+  "DNA_REPAIR\tDNA repair genes\tTP53\tBRCA1\tATM",
+  "RTK_SIGNALING\tReceptor tyrosine kinase genes\tEGFR\tERBB2\tGRB2",
+  "MAPK_SIGNALING\tMAPK pathway genes\tKRAS\tBRAF\tMAP2K1"
+)
+
+writeLines(gmt, "my_pathways.gmt")
+```
 Use either form as follows:
 
 ```r
@@ -1176,6 +1210,19 @@ miR-21	PTEN	-0.68
 miR-21	TP53	-0.42
 ```
 
+```r
+regulatory_scores <- data.frame(
+  regulator_id = c("miR-21", "miR-21"),
+  target_id = c("PTEN", "TP53"),
+  score = c(-0.68, -0.42)
+)
+
+write.table(
+  regulatory_scores, "regulatory_scores.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
+```
+
 This example uses `miR-21` as the regulator and `PTEN`/`TP53` as its target
 genes. The adapter aggregates quantitative regulator-to-target evidence for
 features mapped to the regulator ID; it is not a way to directly assign the
@@ -1205,6 +1252,18 @@ feature_id	score
 TP53	0.91
 EGFR	0.76
 KRAS	0.44
+```
+
+```r
+feature_scores <- data.frame(
+  feature_id = c("TP53", "EGFR", "KRAS"),
+  score = c(0.91, 0.76, 0.44)
+)
+
+write.table(
+  feature_scores, "my_feature_scores.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 ```r
