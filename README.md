@@ -261,6 +261,7 @@ The following examples consistently use `RNA` and `PROTEIN`. To add a third pair
 To use custom block names, set them directly in the named list:
 
 ```r
+protein <- read_assay(file.path(example_dir, "protein.csv"))
 named_blocks <- integrate_omics_data(
   list(
     transcriptome = t(rna),
