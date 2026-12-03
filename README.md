@@ -1108,6 +1108,7 @@ fit <- OmicsBag(
   family = "binomial",
   positive_class = "R",
   network_prior = "custom",
+  omics_type = "RNA",
   custom_sources = list(my_interactions = my_interactions),
   feature_mapping = "feature_mapping.tsv",
   bootstrap_replicates = 100,
@@ -1124,17 +1125,16 @@ fit <- OmicsBag(
   family = "binomial",
   positive_class = "R",
   network_prior = "manual",
-  network_sources = c("my_interactions", "STRING", "KEGG"),
+  omics_type = "RNA",
+  network_sources = c("my_interactions", "STRING"),
   network_source_weights = c(
-    my_interactions = 1/3,
-    STRING = 1/3,
-    KEGG = 1/3
+    my_interactions = 1/2,
+    STRING = 1/2,
   ),
   custom_sources = list(my_interactions = my_interactions),
-  network_snapshots = c(KEGG = "path/to/KEGG_human"),
   feature_mapping = "feature_mapping.tsv",
   network_source_error_action = "error",
-  bootstrap_replicates = 100,
+  bootstrap_replicates = 20,
   seed = 1
 )
 ```
@@ -1271,7 +1271,8 @@ write.table(
 feature_score_source <- omicsbag_custom_source(
   "my_feature_scores.tsv",
   evidence_type = "feature_score",
-  id_type = "symbol"
+  id_type = "symbol",
+  score_direction = "higher"
 )
 
 fit <- OmicsBag(
@@ -1280,6 +1281,7 @@ fit <- OmicsBag(
   family = "binomial",
   positive_class = "R",
   network_prior = "custom",
+  omics_type = "RNA",
   custom_sources = list(external_score = feature_score_source),
   feature_mapping = "feature_mapping.tsv",
   bootstrap_replicates = 100,
