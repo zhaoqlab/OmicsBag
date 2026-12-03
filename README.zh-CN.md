@@ -1044,6 +1044,18 @@ source_id	target_id	weight
 TP53	MDM2	0.92
 EGFR	GRB2	0.85
 KRAS	BRAF	0.80
+
+# Interaction evidence
+interactions <- data.frame(
+  source_id = c("TP53", "EGFR", "KRAS"),
+  target_id = c("MDM2", "GRB2", "BRAF"),
+  weight = c(0.92, 0.85, 0.80)
+)
+
+write.table(
+  interactions, "my_interactions.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 读取该文件并用作自定义来源：
@@ -1101,6 +1113,16 @@ feature_id	set_id
 TP53	DNA_REPAIR
 EGFR	RTK_SIGNALING
 KRAS	MAPK_SIGNALING
+
+pathways <- data.frame(
+  feature_id = c("TP53", "EGFR", "KRAS"),
+  set_id = c("DNA_REPAIR", "RTK_SIGNALING", "MAPK_SIGNALING")
+)
+
+write.table(
+  pathways, "my_pathways.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 较大的集合可保存为 GMT 文件，每行一个集合：
@@ -1109,6 +1131,14 @@ KRAS	MAPK_SIGNALING
 DNA_REPAIR	DNA repair genes	TP53	BRCA1	ATM
 RTK_SIGNALING	Receptor tyrosine kinase genes	EGFR	ERBB2	GRB2
 MAPK_SIGNALING	MAPK pathway genes	KRAS	BRAF	MAP2K1
+
+gmt <- c(
+  "DNA_REPAIR\tDNA repair genes\tTP53\tBRCA1\tATM",
+  "RTK_SIGNALING\tReceptor tyrosine kinase genes\tEGFR\tERBB2\tGRB2",
+  "MAPK_SIGNALING\tMAPK pathway genes\tKRAS\tBRAF\tMAP2K1"
+)
+
+writeLines(gmt, "my_pathways.gmt")
 ```
 
 可按以下方式使用上述任一格式：
@@ -1140,6 +1170,17 @@ pathway_source <- omicsbag_custom_source(
 regulator_id	target_id	score
 miR-21	PTEN	-0.68
 miR-21	TP53	-0.42
+
+regulatory_scores <- data.frame(
+  regulator_id = c("miR-21", "miR-21"),
+  target_id = c("PTEN", "TP53"),
+  score = c(-0.68, -0.42)
+)
+
+write.table(
+  regulatory_scores, "regulatory_scores.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 此示例以 `miR-21` 为调控因子，以 `PTEN` 和 `TP53` 为其靶基因。适配器对映射到调控因子 ID 的特征聚合调控因子到靶标的定量证据，并非将相同评分直接赋予 RNA 组学矩阵中的靶基因行。
@@ -1165,6 +1206,16 @@ feature_id	score
 TP53	0.91
 EGFR	0.76
 KRAS	0.44
+
+feature_scores <- data.frame(
+  feature_id = c("TP53", "EGFR", "KRAS"),
+  score = c(0.91, 0.76, 0.44)
+)
+
+write.table(
+  feature_scores, "my_feature_scores.tsv",
+  sep = "\t", row.names = FALSE, quote = FALSE
+)
 ```
 
 ```r
