@@ -49,24 +49,33 @@ Building the tutorials requires Pandoc. The main package includes the example CS
 For a first analysis, run the [binary classification example](#binary-classification) and inspect its ranked features and selected panel. Use the branches below when your study has paired assays, external biological evidence or a reason to weight bootstrap votes by predictive performance.
 
 ```mermaid
+%%{init: {"htmlLabels": false, "flowchart": {"padding": 25, "wrappingWidth": 260, "nodeSpacing": 40, "rankSpacing": 50}}}%%
 flowchart TD
-    A["Single assay"] --> C["Align samples"]
-    B["Paired assays"] --> D["Align blocks"]
-    D --> E["Prefix IDs"]
-    E --> F["Optional size prior"]
+    A["Single omics"] --> C["Sample alignment"]
+    B["Paired multi-omics"] --> D["Block alignment"]
+    D --> E["Prefix feature IDs"]
 
-    C --> G["Learner"]
-    F --> G
-    G --> H["Optional feature priors"]
-    H --> I["Bootstrap fits"]
+    C --> F["Model input"]
+    E --> F
 
-    I --> J["Frequency"]
-    I --> K["OOB weighting"]
-    J --> L["CEP / PST / PERT"]
-    K --> M["CEP / PST"]
+    E --> G["Optional omics-size prior"]
+    F --> H["Optional network prior"]
 
-    L --> N["Export panel"]
-    M --> N
+    G --> I["Prior integration and penalty factors"]
+    H --> I
+
+    F --> J["Bootstrap learner fitting"]
+    I --> J
+    K["LASSO / Elastic Net"] --> J
+
+    J --> L["Selection frequency"]
+    J --> M["OOB weighting"]
+
+    L --> N["CEP / PST / PERT"]
+    M --> O["CEP / PST"]
+
+    N --> P["Feature ranking and selected panel"]
+    O --> P
 ```
 
 ## 1. Basic usage by outcome
