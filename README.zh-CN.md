@@ -49,6 +49,7 @@ remotes::install_github("zhaoqlab/OmicsBag", ref = "v1.0.0", build_vignettes = T
 首次使用时，建议运行[二分类示例](#二分类)，查看特征排序及入选特征集合。当研究包含配对组学数据、外部生物学证据，或需要根据预测性能对 Bootstrap 投票进行加权时，可选择下图中的相应分支。
 
 ```mermaid
+%%{init: {"htmlLabels": false, "flowchart": {"padding": 25, "wrappingWidth": 260, "nodeSpacing": 40, "rankSpacing": 50}}}%%
 flowchart TD
     A["单组学"] --> C["样本对齐"]
     B["配对多组学"] --> D["组学块对齐"]
