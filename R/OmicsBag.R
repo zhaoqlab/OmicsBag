@@ -2444,7 +2444,7 @@ utils::globalVariables(c(
           frequency = frequency_scores,
           oob = weighted_scores,
           oob_selection_rate = if (!is.null(weighted_scores)) {
-            weighted_scores / max(1L, bootstrap_replicates)
+            weighted_scores / max(1L, fit_valid_count)
           } else NULL
         ),
         bootstrap = list(
