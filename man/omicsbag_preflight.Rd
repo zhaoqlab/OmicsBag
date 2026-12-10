@@ -8,7 +8,7 @@ omicsbag_preflight(
   family = c("gaussian", "binomial", "poisson", "multinomial", "cox", "mgaussian"),
   learner = "glmnet", bootstrap_replicates = 1000L,
   bootstrap_indices = NULL, foldid = NULL, nfolds = 4L,
-  selection_method = c("CEP", "PST", "PERT")
+  selection_method = c("CEP", "PST", "PERT"), cox_event = 1
 )
 }
 \arguments{
@@ -18,6 +18,7 @@ omicsbag_preflight(
 \item{learner}{Learner specification passed to \code{OmicsBag()}.}
 \item{bootstrap_replicates}{Number of bootstrap replicates.}
 \item{bootstrap_indices}{Optional list of bootstrap sample-index vectors.}
+\item{cox_event}{Original status label denoting an observed Cox event (default 1).}
 \item{foldid}{Optional integer CV-fold label for every original sample.}
 \item{nfolds}{Requested CV fold count when \code{foldid} is absent.}
 \item{selection_method}{Selection method accepted by \code{OmicsBag()}.}

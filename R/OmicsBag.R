@@ -131,7 +131,7 @@ utils::globalVariables(c(
 #'   falls back to one core.
 #' @param seed Optional integer seed controlling bootstrap index generation and
 #'   the main reproducibility path. If NULL, the caller's RNG state is used.
-#' @param verbose Logical; emit progress messages when TRUE. Default FALSE.
+#' @param verbose Logical; report fitting stages, serial bootstrap progress and PERT permutation counts when TRUE. Default FALSE.
 #' @param cv_group optional vector of group identifiers, one per sample. When
 #'   supplied, all samples from the same group are assigned to the same CV
 #'   fold; classification and survival folds remain approximately stratified.
@@ -437,6 +437,9 @@ utils::globalVariables(c(
   ))
   if (!methods::is(data, "SummarizedExperiment")) {
     stop("data must be a SummarizedExperiment object", call. = FALSE)
+  }
+  if (!is.null(colnames(data))) {
+    .validate_omicsbag_sample_names(colnames(data), "Sample IDs")
   }
   if (!is.logical(verbose) || length(verbose) != 1L || is.na(verbose)) {
     stop("verbose must be TRUE or FALSE.", call. = FALSE)
@@ -964,7 +967,11 @@ utils::globalVariables(c(
     )
   }
   out.mat <- SummarizedExperiment::colData(data)
-  out.mat <- as.matrix(out.mat[ ,outcome])
+  out.mat <- if (family == "cox") {
+    out.mat[, outcome, drop = FALSE]
+  } else {
+    as.matrix(out.mat[, outcome])
+  }
   # Encode outcomes before any family-specific reliability calculation.  In
   # particular, Cox status may be a character/factor in colData and must not
   # be passed through as.numeric() before .prepare_omicsbag_outcome().
@@ -1142,9 +1149,11 @@ utils::globalVariables(c(
     )
     if (estimated_bootstrap_fits >= 10000 && runtime_check != "none") {
       warning(
-        "Permutation inference may require approximately ",
-        format(estimated_bootstrap_fits, big.mark=",", scientific=FALSE),
-        " bootstrap model fits. Use a small pilot before a formal run.",
+        "Permutation inference requires ",
+        format(as.double(bootstrap_replicates) * (1 + permutation_replicates),
+               big.mark = ",", scientific = FALSE),
+        " bootstrap fit attempts if the initial permutations suffice; the upper limit is ",
+        format(estimated_bootstrap_fits, big.mark = ",", scientific = FALSE), ".",
         call. = FALSE
       )
     }
@@ -1728,7 +1737,7 @@ utils::globalVariables(c(
 
   bagging<-function(outcome_data=out.mat,
                     index.list.bootonce=bootstrap_index_list, calculate_oob=TRUE,
-                    alpha_value=alpha){
+                    alpha_value=alpha, show_progress=FALSE){
     marker_candidate <- colnames(mat)
     selecVlist1 <- list()
     #index new list for bagging
@@ -1749,16 +1758,20 @@ utils::globalVariables(c(
                   bootstrap_id=i)
       }, mc.cores = cores, mc.preschedule=TRUE, mc.cleanup=TRUE)
     }else{
+      report_every <- ceiling(bootstrap_replicates / 10)
       selecVlist1 <- lapply(seq_along(index.list.bootonce), function(i) {
-        boot.once(index.list.bootonce[[i]],
+        result <- boot.once(index.list.bootonce[[i]],
                   use_aggregation=aggregation,
                   outcome_data=outcome_data, calculate_oob=calculate_oob,
                   alpha_value=alpha_value,
                   bootstrap_id=i)
+        if (show_progress && (i %% report_every == 0L || i == bootstrap_replicates)) {
+          inform(sprintf("Bootstrap %d/%d", i, bootstrap_replicates))
+        }
+        result
       })
     }
-
-    inform(paste(Sys.time(), "Bagging finished ...", sep = "--"),'\n')
+    if (show_progress && use_parallel) inform("Bootstrap fits completed.")
 
     {
       # Each call returns one observed-score vector. Outcome permutations call
@@ -1940,7 +1953,7 @@ utils::globalVariables(c(
   p_value_source <- "none"
 
   inform(paste(date(), "", sep=" -- start calculating observed frequency "), '\n')
-  bagging_result <- bagging()
+  bagging_result <- bagging(show_progress = verbose)
   aggregation_fallback_used <- isTRUE(bagging_result$oob_fallback_used)
   aggregation_fallback_reason <- if (aggregation_fallback_used) {
     as.character(bagging_result$oob_fallback_reason)[1L]
@@ -2040,6 +2053,7 @@ utils::globalVariables(c(
   filter_method_resolved <- if (identical(filter_method, "auto")) {
     if (identical(family, "cox")) "cox" else "spearman"
   } else filter_method
+  session <- omicsbag_session_info()
   settings <- list(
     package_version = tryCatch(
       as.character(utils::packageVersion("OmicsBag")),
@@ -2140,8 +2154,8 @@ utils::globalVariables(c(
     foldid_policy = if (is.null(foldid)) "generated_per_bootstrap_unique_inbag" else
       "user_supplied_sample_labels_mapped_to_bootstrap_bags",
     R_version = as.character(getRversion()),
-    package_versions = omicsbag_session_info()$package_versions,
-    source_hash = omicsbag_session_info()$source_hash,
+    package_versions = session$package_versions,
+    source_hash = session$source_hash,
     keep_bootstrap_models = isTRUE(keep_bootstrap_models),
     keep_bootstrap_diagnostics = isTRUE(keep_bootstrap_diagnostics),
     include_zero_features = isTRUE(include_zero_features),
@@ -2737,7 +2751,7 @@ utils::globalVariables(c(
            call. = FALSE)
     }
 
-    get.permutation <- function(N) {
+    get.permutation <- function(N, attempted_before = 0L, valid_before = 0L) {
       # Each permutation is one global outcome shuffle followed by the same
       # bootstrap index list, preserving dependence among bootstrap votes.
       if (is.null(bootstrap_index_list)) {
@@ -2750,7 +2764,14 @@ utils::globalVariables(c(
         dimnames = list(colnames(mat), NULL)
       ) else stats::setNames(integer(ncol(mat)), colnames(mat))
       valid_permutation <- logical(N)
+      report_permutations <- function(done) {
+        inform(sprintf("PERT permutations: %d attempted, %d valid",
+                       attempted_before + done, valid_before + sum(valid_permutation)))
+      }
       for (i in seq_len(N)) {
+        if (verbose && i > 1L && (i - 1L) %% permutation_batch_size == 0L) {
+          report_permutations(i - 1L)
+        }
         permuted_outcome <- out.mat[sample.int(nrow(mat)), , drop = FALSE]
         permuted_result <- bagging(
           outcome_data = permuted_outcome,
@@ -2778,6 +2799,7 @@ utils::globalVariables(c(
           names(permuted_scores) <- colnames(mat)
         }
       }
+      if (verbose) report_permutations(N)
       list(scores = permuted_scores, n = sum(valid_permutation),
            matrix = keep_matrix, valid_permutation = valid_permutation)
     }
@@ -2894,7 +2916,7 @@ utils::globalVariables(c(
       while (add.more && attempted_permutations < max_permutation_replicates) {
         add_n <- min(permutation_batch_size, max_permutation_replicates - attempted_permutations)
         if (add_n < 1L) break
-        new.perm <- get.permutation(add_n)
+        new.perm <- get.permutation(add_n, attempted_permutations, valid_permutations)
         if (isTRUE(new.permut.list$matrix)) {
           new.permut.list$scores <- cbind(new.permut.list$scores,
                                           new.perm$scores)

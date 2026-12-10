@@ -123,6 +123,8 @@ Run this setup before the examples below. All three outcomes are stored in the s
 
 ```r
 library(OmicsBag)
+# For your files, replace the next line with example_dir <- "E:/CPTAC_COAD"
+# and use your filenames in the file.path() calls.
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
 
 read_assay <- function(path) {
@@ -205,7 +207,7 @@ With 20 bootstrap replicates and `seed = 1`, the reference run selected
 `MYC`. Cox results should be reproduced with the same R and `glmnet` versions,
 because tie-handling capabilities can differ between dependency versions.
 
-For your own data, specify the follow-up time and event-status columns, in that order, through `outcome`. Set `cox_event` to the value in the status column that denotes an observed event, not the column name. For example, use `cox_event = 1` for 0/1 coding, `cox_event = "event"` for "censored"/"event", or `cox_event = "died"` for "alive"/"died" in an overall survival analysis. OmicsBag encodes the specified label as 1 (event) and the other status as 0 (no observed event). Use a consistent time unit and handle missing values in the selected outcome before fitting.
+For your own data, specify the follow-up time and event-status columns, in that order, through `outcome`. Set `cox_event` to the value in the status column that denotes an observed event, not the column name. For example, use `cox_event = 1` for 0/1 coding, `cox_event = "event"` for "censored"/"event", or `cox_event = "died"` for "alive"/"died" in an overall survival analysis. OmicsBag encodes the specified label as 1 (event) and the other status as 0 (no observed event). Use a consistent time unit and handle missing values in the selected outcome before fitting. Pass the same event label to the input check, for example `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`.
 
 **Troubleshooting:** If convergence warnings occur during Cox model fitting, we recommend using `glmnet` ≥ 5.2, which includes a numerical correction for Efron's method of handling tied event times. Alternatively, specify the Breslow approximation using `learner = omicsbag_glmnet(cox_ties = "breslow")`.
 
@@ -671,6 +673,7 @@ head(oob$results)
 omicsbag_selected_features(oob)
 oob$settings$aggregation
 oob$settings$aggregation_fallback_reason
+table(oob$bootstrap$summary$oob_failure_reason, useNA = "ifany")
 ```
 
 `aggregation = "oob"` returns a single fit, not a list of frequency and OOB fits. The default OOB weighting strategy is `raw` after OOB is enabled.
@@ -692,7 +695,7 @@ For `shrink`, set `oob_gamma` (default 0.25, range 0–1) and `oob_weight_bounds
 | Multinomial | Log-loss skill (default), Brier skill or accuracy above the majority-class baseline |
 | Mgaussian | Average response-level predictive skill |
 
-Use `oob_score_metric = "auc"` or `"brier"` for binary outcomes; use `oob_multiclass_metric = "logloss"`, `"brier"` or `"accuracy"` for multiclass outcomes. `oob_min_class = 5` and `oob_min_event = 5` are the default OOB scoring thresholds for classification and survival, respectively.
+Use `oob_score_metric = "auc"` or `"brier"` for binary outcomes; use `oob_multiclass_metric = "logloss"`, `"brier"` or `"accuracy"` for multiclass outcomes. `oob_min_class = 5` and `oob_min_event = 5` are the default OOB scoring thresholds for classification and survival, respectively. For Cox scoring, the five events must occur among the patients left out of that draw. The diagnostic table above shows why individual bags could or could not be scored.
 
 #### Return both rankings from the same bootstrap ensemble
 
@@ -757,12 +760,13 @@ head(pst$results[, c("feature", "pst_p_value", "pst_p_adjust")])
 pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
-  bootstrap_replicates = 20, permutation_replicates = 100, seed = 1
+  bootstrap_replicates = 20, permutation_replicates = 20,
+  max_permutation_replicates = 20, verbose = TRUE, seed = 1
 )
 omicsbag_selected_features(pert)
 ```
 
-PERT uses frequency aggregation and requires fixed alpha, ungrouped cross-validation and no outcome-dependent filtering. The permutation count in this example is for a quick demonstration.
+PERT uses frequency aggregation and requires fixed alpha, ungrouped cross-validation and no outcome-dependent filtering. This example allows 20 attempts and requires 20 valid permutations. It stops with an error if any permutation is invalid. For an analysis, choose a budget appropriate to the required P-value resolution.
 
 ### Inspect the effective rule and fallback
 

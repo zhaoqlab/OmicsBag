@@ -123,6 +123,7 @@ flowchart TD
 
 ```r
 library(OmicsBag)
+# 自有数据：将下一行替换为 example_dir <- "E:/CPTAC_COAD"，再将 file.path() 中的文件名改为实际文件名。
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
 
 read_assay <- function(path) {
@@ -204,7 +205,7 @@ omicsbag_selected_features(survival_fit)
 在 20 次 Bootstrap、`seed = 1` 的参考运行中，最终筛选出 `MYC`。
 Cox 结果复现时应固定 R 和 `glmnet` 版本，因为不同依赖版本对 ties 的处理能力可能不同。
 
-使用自己的数据时，`outcome` 依次指定随访时间列和事件状态列，`cox_event` 指定状态列中代表事件发生的标签（而非列名）。例如，状态列使用 `0/1` 时可设置 `cox_event = 1`；使用 `"censored"/"event"` 时设置 `cox_event = "event"`；若总生存结局使用 `"alive"/"died"`，则设置 `cox_event = "died"`。软件将指定标签编码为事件（1），另一状态编码为未观察到事件（0）。随访时间单位应统一，拟合前请处理所选结局的缺失值。
+使用自己的数据时，`outcome` 依次指定随访时间列和事件状态列，`cox_event` 指定状态列中代表事件发生的标签（而非列名）。例如，状态列使用 `0/1` 时可设置 `cox_event = 1`；使用 `"censored"/"event"` 时设置 `cox_event = "event"`；若总生存结局使用 `"alive"/"died"`，则设置 `cox_event = "died"`。软件将指定标签编码为事件（1），另一状态编码为未观察到事件（0）。随访时间单位应统一，拟合前请处理所选结局的缺失值。 预检使用相同的事件标签，例如 `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`。
 
 **常见问题：** 如果 Cox 模型拟合过程中出现收敛警告，建议使用 `glmnet` ≥ 5.2，该版本修正了 Efron 方法处理并列事件时间时的数值计算问题。也可以通过 `learner = omicsbag_glmnet(cox_ties = "breslow")` 指定 Breslow 近似方法。
 
@@ -664,6 +665,7 @@ head(oob$results)
 omicsbag_selected_features(oob)
 oob$settings$aggregation
 oob$settings$aggregation_fallback_reason
+table(oob$bootstrap$summary$oob_failure_reason, useNA = "ifany")
 ```
 
 `aggregation = "oob"` 返回单个拟合结果，而不是包含 Frequency 和 OOB 拟合结果的列表。启用 OOB 后，默认加权策略为 `raw`。
@@ -685,7 +687,7 @@ oob$settings$aggregation_fallback_reason
 | Multinomial | Log-loss 技能分数（默认）、Brier 技能分数或高于多数类别基线的准确率 |
 | Mgaussian | 各响应变量预测技能分数的平均值 |
 
-二分类结局使用 `oob_score_metric = "auc"` 或 `"brier"`；多分类结局使用 `oob_multiclass_metric = "logloss"`、`"brier"` 或 `"accuracy"`。`oob_min_class = 5` 和 `oob_min_event = 5` 分别为分类及生存结局的默认 OOB 评分阈值。
+二分类结局使用 `oob_score_metric = "auc"` 或 `"brier"`；多分类结局使用 `oob_multiclass_metric = "logloss"`、`"brier"` 或 `"accuracy"`。`oob_min_class = 5` 和 `oob_min_event = 5` 分别为分类及生存结局的默认 OOB 评分阈值。 Cox 分析要求每个参与评分的 bag 至少含有 5 个袋外事件。可用上例的诊断表查看各 bag 的评分情况。
 
 #### 从同一 Bootstrap 集成返回两种排序结果
 
@@ -750,12 +752,13 @@ head(pst$results[, c("feature", "pst_p_value", "pst_p_adjust")])
 pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
-  bootstrap_replicates = 20, permutation_replicates = 100, seed = 1
+  bootstrap_replicates = 20, permutation_replicates = 20,
+  max_permutation_replicates = 20, verbose = TRUE, seed = 1
 )
 omicsbag_selected_features(pert)
 ```
 
-PERT 适用于 Frequency 聚合；请使用固定 alpha、非分组交叉验证及无结局依赖过滤的设置。示例置换次数仅用于快速演示。
+PERT 适用于 Frequency 聚合；请使用固定 alpha、非分组交叉验证及无结局依赖过滤的设置。本例最多尝试 20 次置换，若有效置换不足 20 次会报错。正式分析应按所需的 P 值分辨率选择置换次数。
 
 ### 检查实际筛选规则与回退信息
 

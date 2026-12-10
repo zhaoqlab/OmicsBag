@@ -105,3 +105,39 @@ testthat::test_that("omicsbag_fit has a concise interactive print method", {
   testthat::expect_match(paste(printed, collapse = "\n"), "<omicsbag_fit>")
   testthat::expect_match(paste(printed, collapse = "\n"), "selected features: 1")
 })
+
+testthat::test_that("OmicsBag rejects duplicated input sample IDs before fitting", {
+  se <- load_expression_data_for_test()
+  colnames(se) <- rep("duplicate", ncol(se))
+  testthat::expect_error(
+    OmicsBag(se, outcome = "label", family = "binomial"),
+    "Sample IDs must be unique"
+  )
+})
+
+testthat::test_that("Cox preflight uses the event label supplied to the fit", {
+  se <- load_expression_data_for_test()
+  n <- ncol(se)
+  rownames(se) <- paste0("f", seq_len(nrow(se)))
+  colnames(se) <- paste0("s", seq_len(n))
+  SummarizedExperiment::colData(se)$time <- seq_len(n)
+  for (event in list("died", 2L, 1L)) {
+    censored <- if (is.character(event)) "alive" else event - 1L
+    status <- rep(c(event, censored), length.out = n)
+    if (is.character(event)) status <- factor(status)
+    SummarizedExperiment::colData(se)$status <- status
+    check <- omicsbag_preflight(se, c("time", "status"), family = "cox", cox_event = event)
+    testthat::expect_true(check$ok)
+  }
+  check <- omicsbag_preflight(se, c("time", "status"), family = "cox", cox_event = "missing")
+  testthat::expect_match(paste(check$errors, collapse = " "), "is not present")
+})
+
+testthat::test_that("session metadata records optional packages without loading them", {
+  loaded_before <- "ggplot2" %in% loadedNamespaces()
+  versions <- omicsbag_session_info()$package_versions
+  testthat::expect_identical("ggplot2" %in% loadedNamespaces(), loaded_before)
+  version <- tryCatch(as.character(utils::packageVersion("ggplot2")),
+                      error = function(e) NA_character_)
+  testthat::expect_identical(unname(versions["ggplot2"]), version)
+})

@@ -19,6 +19,8 @@ The bundled clinical CSV already uses responder (`R`) and non-responder (`NR`) l
 
 ```{r inputs}
 library(OmicsBag)
+# For your files, replace the next line with example_dir <- "E:/CPTAC_COAD"
+# and use your filenames in the file.path() calls.
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
 
 read_assay <- function(path) {
@@ -151,13 +153,14 @@ pst <- OmicsBag(
 head(pst$results[, c("feature", "pst_p_value", "pst_p_adjust")])
 ```
 
-PERT requires an ensemble for each permutation. Run the following example separately and choose a permutation budget appropriate to the required p-value resolution.
+PERT requires an ensemble for each permutation. This example allows 20 attempts and requires 20 valid permutations. It stops with an error if any permutation is invalid. For an analysis, choose a budget appropriate to the required P-value resolution.
 
 ```{r pert, eval = FALSE}
 pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
-  bootstrap_replicates = 20, permutation_replicates = 100, seed = 1
+  bootstrap_replicates = 20, permutation_replicates = 20,
+  max_permutation_replicates = 20, verbose = TRUE, seed = 1
 )
 omicsbag_selected_features(pert)
 ```
@@ -208,5 +211,7 @@ fit_survival <- OmicsBag(
   bootstrap_replicates = 100, seed = 1
 )
 ```
+
+For Cox OOB scoring, each draw needs at least five events among its out-of-bag patients by default (`oob_min_event`). For a single OOB fit, inspect `fit$settings$aggregation` and `table(fit$bootstrap$summary$oob_failure_reason)` to see the returned aggregation and bag-level scoring outcomes.
 
 For network priors, open `vignette("network-priors", package = "OmicsBag")`. For feature prefiltering, unpenalized Cox covariates and custom prior weights, see `?OmicsBag`.

@@ -16,8 +16,8 @@
     "jsonlite", "OmicsBagNetworkData"
   )
   stats::setNames(vapply(packages, function(package) {
-    if (!requireNamespace(package, quietly = TRUE)) return(NA_character_)
-    as.character(utils::packageVersion(package))
+    tryCatch(as.character(utils::packageVersion(package)),
+             error = function(e) NA_character_)
   }, character(1)), packages)
 }
 
@@ -59,8 +59,8 @@ omicsbag_session_info <- function() {
 #' Performs non-fitting validation of package availability, a
 #' SummarizedExperiment input, outcome encoding, bootstrap indices and an
 #' optional sample-level CV fold assignment.  It returns all detected problems
-#' together. Bootstrap index lengths and Cox event counts are checked for
-#' full-size resampling and event code 1. Network-resource diagnostics
+#' together. Bootstrap index lengths assume full-size resampling. Cox time
+#' and status use the same outcome encoding as the model fit. Network-resource diagnostics
 #' remain available from \code{network_preflight()}.
 #'
 #' @param data A SummarizedExperiment with features in rows and samples in
@@ -73,6 +73,7 @@ omicsbag_session_info <- function() {
 #' @param foldid Optional integer CV-fold label for every original sample.
 #' @param nfolds Requested CV fold count when \code{foldid} is absent.
 #' @param selection_method Selection method accepted by \code{OmicsBag()}.
+#' @param cox_event Original status label denoting an observed Cox event (default 1).
 #' @return A list with \code{ok}, \code{errors}, \code{warnings}, and session
 #'   metadata.  An empty error vector indicates that these checks passed.
 #' @export
@@ -81,7 +82,7 @@ omicsbag_preflight <- function(
     family = c("gaussian", "binomial", "poisson", "multinomial", "cox", "mgaussian"),
     learner = "glmnet", bootstrap_replicates = 1000L,
     bootstrap_indices = NULL, foldid = NULL, nfolds = 4L,
-    selection_method = c("CEP", "PST", "PERT")) {
+    selection_method = c("CEP", "PST", "PERT"), cox_event = 1) {
   errors <- character()
   warnings <- character()
   add_error <- function(expr) {
@@ -134,12 +135,14 @@ omicsbag_preflight <- function(
         errors <- c(errors, "Each bootstrap index vector must contain one valid sample index per sample.")
       }
     }
-    if (!is.na(family) && identical(family, "cox") && is.character(outcome) &&
-        length(outcome) == 2L && all(outcome %in% colnames(SummarizedExperiment::colData(data)))) {
-      status <- SummarizedExperiment::colData(data)[[outcome[2L]]]
-      if (sum(!is.na(status) & status == 1) < 3L) {
-        errors <- c(errors, "Cox analysis requires at least three observed events coded as 1.")
-      }
+    if (identical(family, "cox") && is.character(outcome) && length(outcome) &&
+        all(outcome %in% colnames(SummarizedExperiment::colData(data)))) {
+      add_error(.prepare_omicsbag_outcome(
+        SummarizedExperiment::colData(data)[, outcome, drop = FALSE],
+        family, cox_event = cox_event
+      ))
+    } else if (!is.na(family) && family != "cox" && !identical(cox_event, 1)) {
+      errors <- c(errors, "cox_event is available only when family='cox'.")
     }
   }
   if (identical(learner, "glmnet") && !requireNamespace("glmnet", quietly = TRUE)) {

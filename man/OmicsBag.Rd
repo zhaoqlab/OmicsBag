@@ -181,7 +181,7 @@ before GPD tail fitting; smaller tails use the empirical P-value.}
 \item{gpd_bootstrap_replicates}{Number of parametric-bootstrap replicates used to
 calibrate the GPD Anderson--Darling goodness-of-fit test.}
 
-\item{verbose}{Logical; emit progress messages when TRUE. Default FALSE.}
+\item{verbose}{Logical; report fitting stages, serial bootstrap progress and PERT permutation counts when TRUE. Default FALSE.}
 
 \item{nfolds}{Integer > 2 used when the learner declares
 \code{internal_cv=TRUE}. The reference glmnet learner uses these folds for

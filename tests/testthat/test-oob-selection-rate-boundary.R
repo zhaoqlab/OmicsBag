@@ -41,3 +41,28 @@ testthat::test_that("zero OOB weights fall back to Frequency ranking", {
   )
   testthat::expect_true(all(fit$results$score_type == "frequency"))
 })
+
+testthat::test_that("both OOB rate outputs use the valid fit count", {
+  set.seed(172)
+  n <- 64L
+  x <- matrix(rnorm(4L * n), nrow = 4L,
+              dimnames = list(paste0("f", 1:4), paste0("s", seq_len(n))))
+  y <- 4 * x[1, ] + rnorm(n, sd = 0.1)
+  se <- SummarizedExperiment::SummarizedExperiment(
+    assays = list(x = x), colData = data.frame(y = y, row.names = colnames(x))
+  )
+  draws <- list(rep(1:32, 2), rep(33:64, 2), rep(1L, n))
+  fit <- OmicsBag::OmicsBag(
+    se, outcome = "y", family = "gaussian", aggregation = "oob",
+    selection_method = "PST", bootstrap_indices = draws,
+    bootstrap_replicates = length(draws), seed = 172
+  )
+  testthat::expect_equal(sum(fit$bootstrap$summary$valid_fit), 2)
+  testthat::expect_identical(fit$settings$aggregation, "oob")
+  testthat::expect_true(any(fit$bootstrap$summary$oob_weight > 0))
+  testthat::expect_true(any(fit$results$weighted_selection_rate > 0))
+  testthat::expect_equal(
+    unname(fit$scores$oob_selection_rate[fit$results$feature]),
+    fit$results$weighted_selection_rate
+  )
+})

@@ -59,6 +59,10 @@
       (length(positive_class) != 1L || is.na(positive_class))) {
     stop("positive_class must be NULL or one non-missing class label", call. = FALSE)
   }
+  if (family == "cox" && inherits(out.mat, "DataFrame") && ncol(out.mat) == 2L &&
+      is.factor(out.mat[[2L]])) {
+    out.mat[[2L]] <- as.character(out.mat[[2L]])
+  }
   original_out <- as.matrix(out.mat)
   if (!nrow(original_out) || !ncol(original_out)) {
     stop("Outcome must contain at least one row and one column", call. = FALSE)
