@@ -2,10 +2,9 @@
 
 library(OmicsBag)
 
-# Load example data
 data("ExpressionData")
 
-# Example 1: Binary classification with shared Frequency/OOB bootstrap bags
+# Binary classification using shared bootstrap samples
 result_both <- OmicsBag(
   data = ExpressionData,
   outcome = "label",
@@ -18,19 +17,15 @@ result_both <- OmicsBag(
 result_freq <- result_both$frequency
 result_weighted <- result_both$oob
 
-# Compare results
 cat("Top 10 variables (frequency-based):\n")
 print(head(result_freq$results[order(-result_freq$results$frequency), ], 10))
 
-cat("\nTop 10 variables (performance-weighted):\n")
-print(head(result_weighted$results[order(-result_weighted$results$score), ], 10))
-
-# Examine weight distribution
-if (!is.null(result_weighted$bootstrap$summary$oob_weight)) {
+if (!is.null(result_weighted)) {
+  cat("\nTop 10 variables (performance-weighted):\n")
+  print(head(result_weighted$results[order(-result_weighted$results$score), ], 10))
   cat("\nWeight distribution summary:\n")
   print(summary(result_weighted$bootstrap$summary$oob_weight))
 
-  # Plot weight distribution
   hist(result_weighted$bootstrap$summary$oob_weight,
        main = "Distribution of OOB Performance Weights",
        xlab = "Weight",
@@ -38,7 +33,7 @@ if (!is.null(result_weighted$bootstrap$summary$oob_weight)) {
        breaks = 20)
 }
 
-# Example 3: Cox regression with performance-weighted method
+# Cox regression
 result_cox <- OmicsBag(
   data = ExpressionData,
   outcome = c("time", "status"),
@@ -49,5 +44,5 @@ result_cox <- OmicsBag(
   plot = "none"
 )
 
-cat("\nTop 10 variables (Cox, performance-weighted):\n")
+cat("\nTop 10 Cox features (", result_cox$settings$aggregation, "):\n", sep = "")
 print(head(result_cox$results[order(-result_cox$results$score), ], 10))

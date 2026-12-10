@@ -27,6 +27,7 @@ testthat::test_that("frozen profiles contain only the agreed source combinations
 testthat::test_that("public miRNA auto mode explains the TargetScan boundary", {
   testthat::expect_error(
     OmicsBag:::build_omics_network_prior(
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
       feature_names = "hsa-let-7a-5p", omics_type = "MIRNA",
       network_mode = "auto"
     ),

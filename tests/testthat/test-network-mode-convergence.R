@@ -59,6 +59,7 @@ testthat::test_that("manual Hetionet disease id must select Hetionet", {
     OmicsBag:::build_omics_network_prior(
       feature_names = "TP53", omics_type = "RNA", network_mode = "manual",
       network_sources = "STRING", network_source_weights = c(STRING = 1),
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
       hetionet_disease_id = "Disease::example"
     ),
     "Hetionet is not present"
@@ -79,6 +80,7 @@ testthat::test_that("manual built-in source must have a readable snapshot", {
     OmicsBag:::build_omics_network_prior(
       feature_names = "TP53", omics_type = "RNA", network_mode = "manual",
       network_sources = "STRING", network_source_weights = c(STRING = 1),
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
       network_snapshots = list()
     ),
     "no readable snapshot"

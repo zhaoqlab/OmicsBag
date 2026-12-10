@@ -26,18 +26,18 @@ normalize_feature_mapping(
 \item{target_id_type}{Optional replacement target ID type, one per feature.}
 
 \item{protein_id_preference}{Candidate resolution order for protein blocks;
-defaults to code{c("uniprot", "symbol")}.}
+defaults to \code{c("uniprot", "symbol")}.}
 
 \item{annotation_bundle}{Optional annotation bundle used to validate protein
 candidates. The bundled human annotation is used when available.}
 }
 \value{
-A data.frame suitable for the code{feature_mapping} argument.
+A data.frame suitable for the \code{feature_mapping} argument.
 }
 \description{
 This is an interface helper only. It does not alter network scoring or
-identifier databases. Protein identifiers such as code{SYMBOL|P12345},
-code{P12345|SYMBOL}, and code{sp|P12345|NAME} are reduced to the stable
+identifier databases. Protein identifiers such as \code{SYMBOL|P12345},
+\code{P12345|SYMBOL}, and \code{sp|P12345|NAME} are reduced to the stable
 UniProt accession; other identifiers are retained and labelled for the
 normal annotation resolver.
 }

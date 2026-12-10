@@ -1163,7 +1163,7 @@ utils::globalVariables(c(
       )
     }
   }
-  inform(paste(date(), "", sep=" -- INIT process completed, start analyzing "), '\n')
+  inform("Preparing priors.")
 
   ## Process user/network/omics priors and convert to penalty_factor
   penalty_factor <- NULL
@@ -1199,7 +1199,7 @@ utils::globalVariables(c(
       stop("Network prior returned invalid feature weights.", call. = FALSE)
     }
     final_prior_weights <- network_prior_weights
-    inform(paste(date(), "", sep=paste0(" -- Using ", network_prior, " network prior ")), '\n')
+    inform(sprintf("Using %s network prior.", network_prior))
     retained_sources <- network_prior_details$source_summary
     retained_sources <- retained_sources[retained_sources$status == "retained", , drop = FALSE]
     if (nrow(retained_sources)) {
@@ -1221,7 +1221,7 @@ utils::globalVariables(c(
       upper = final_prior_upper
     )
     final_prior_weights <- user_prior$weights
-    inform(paste(date(), "", sep = " -- Using user-defined prior feature set "), '\n')
+    inform("Using user-defined prior features.")
     inform(sprintf(
       "  Matched %d model features from %d prior identifiers; boost = %.3f",
       length(user_prior$matched_features), length(prior_features),
@@ -1269,7 +1269,7 @@ utils::globalVariables(c(
     }
     final_prior_weights <- prior_weights
 
-    inform(paste(date(), "", sep=" -- Using biological prior weights "), '\n')
+    inform("Using biological prior weights.")
     inform(sprintf("  Prior weights range: [%.3f, %.3f]",
                     min(prior_weights), max(prior_weights)), '\n')
   }
@@ -1302,7 +1302,7 @@ utils::globalVariables(c(
       pmax(omics_prior_weights, final_prior_lower), final_prior_upper
     )
 
-    inform(paste(date(), "", sep=" -- Using stabilized omics-size prior "), '\n')
+    inform("Using stabilized omics-size prior.")
     inform(sprintf(
       "  Block weights (gamma=%.3f): %s",
       size_gamma,
@@ -1342,7 +1342,7 @@ utils::globalVariables(c(
       pmax(custom_omics_prior_weights, final_prior_lower), final_prior_upper
     )
 
-    inform(paste(date(), "", sep=" -- Using custom omics-block prior "), '\n')
+    inform("Using custom omics-block prior.")
     inform(sprintf(
       "  Custom block weights (normalized): %s",
       paste(
@@ -1950,7 +1950,7 @@ utils::globalVariables(c(
   pert_scores_internal <- NULL
   p_value_source <- "none"
 
-  inform(paste(date(), "", sep=" -- start calculating observed frequency "), '\n')
+  inform("Fitting the observed bootstrap ensemble.")
   bagging_result <- bagging(show_progress = verbose)
   aggregation_fallback_used <- isTRUE(bagging_result$oob_fallback_used)
   aggregation_fallback_reason <- if (aggregation_fallback_used) {
@@ -2609,7 +2609,7 @@ utils::globalVariables(c(
     if (is.null(bootstrap_index_list)) {
       stop("Permutation calibration requires observed bootstrap indices.", call. = FALSE)
     }
-    inform(paste(date(), "", sep=" -- empirical outcome permutation calibration "), '\n')
+    inform("Calibrating scores with outcome permutations.")
     observed_score <- if (aggregation == "oob") {
       as.numeric(weighted_scores[colnames(mat)]) / max(1L, fit_valid_count)
     } else {
@@ -2736,7 +2736,7 @@ utils::globalVariables(c(
 
   if (selection_method=="PERT") {
     p_value_source <- "frequency_pert"
-    inform(paste(date(), "", sep=" -- permutate index "), '\n')
+    inform("Starting PERT permutations.")
     if (!is.null(cv_group)) {
       stop("PERT outcome permutation does not support cv_group because unrestricted sample permutation would break group exchangeability. Use ungrouped data or a future block-permutation implementation.",
            call. = FALSE)
@@ -2831,7 +2831,7 @@ utils::globalVariables(c(
                              names(observed_scores))))
       }
       out.df <- as.matrix(permut.list$scores)
-      inform(paste(date(), "", sep=" -- getting pvalue "), '\n')
+      inform("Calculating permutation P-values.")
 
       pvalue.list <- stats::setNames(rep(NA_real_, length(observed_scores)),
                               names(observed_scores))
@@ -2973,17 +2973,17 @@ utils::globalVariables(c(
     settings$gpd_used_count <- if (isTRUE(use_gpd)) sum(gpd_used_features) else 0L
     settings$gpd_used_rate <- if (isTRUE(use_gpd) && length(gpd_used_features))
       mean(gpd_used_features) else 0
-    inform(paste(date(), "", sep=" -- Pvalue adjusting "), '\n')
+    inform("Adjusting permutation P-values.")
     FDR.list <- stats::p.adjust(pvalue.list, method = "BH", n = ncol(mat))
     res.df$p_value <- pvalue.list
     res.df$p_adjust <- FDR.list
     names(res.df$frequency) <- NULL
     rownames(res.df) <- NULL
     res.df <- res.df[order(res.df$frequency, decreasing = TRUE), ]
-    inform(paste(date(), "", sep=" -- Done"), '\n')
+    inform("Permutation inference complete.")
 
   } else {  # CEP/PST primary selection; optional empirical permutation is a separate calibration layer.
-    inform(paste(date(), "", sep=" -- Applying CEP/PST primary selection rule "), '\n')
+    inform("Applying the selection rule.")
 
     if (selection_method=="CEP"){
       inform("Detecting CEP elbows using VSOLassoBag-compatible operator...", '\n')
@@ -3053,10 +3053,10 @@ utils::globalVariables(c(
           x<-seq_len(nrow(res.df))
           markPoints<-which(res.df$elbow_point=="*")
           gg_cep <- ggplot2::ggplot(res.df) +
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",size=0.5)+
-                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",size=0.5)+
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",size=0.4)+
-                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",size=0.3) +
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",linewidth=0.5)+
+                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",linewidth=0.5)+
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",linewidth=0.4)+
+                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",linewidth=0.3) +
                   ggplot2::theme_bw() +
                   ggplot2::theme(axis.text.x  = ggplot2::element_text(angle=45, vjust = 0.9, hjust = 1)) +
                   ggplot2::xlab(if (use_oob_label) {
@@ -3113,7 +3113,11 @@ utils::globalVariables(c(
       }
       if (plot != "none") {
         gg_pst <- ggplot2::ggplot(res.df) +
-                ggplot2::geom_histogram(ggplot2::aes(x=score),fill="#ff9999",color="#cc0000")  + ggplot2::geom_text(ggplot2::aes(x=max(score)*0.8,y=nrow(res.df)*0.1,label=paste0("average selection ratio=\n",round(pin,digits=4)))) +
+                ggplot2::geom_histogram(ggplot2::aes(x = score), bins = 30,
+                                        fill = "#ff9999", color = "#cc0000") +
+                ggplot2::annotate("text", x = max(res.df$score) * 0.8,
+                                  y = nrow(res.df) * 0.1,
+                                  label = paste0("Average selection ratio: ", round(pin, 4))) +
                 ggplot2::theme_bw() +
                 ggplot2::theme(axis.text.x  = ggplot2::element_text(angle=45, vjust = 0.9, hjust = 1)) +
                 ggplot2::xlab(if (use_oob_label) {
@@ -3130,7 +3134,7 @@ utils::globalVariables(c(
       res.df<-res.df[order(res.df$score,decreasing=TRUE),]
     }
 
-    inform(paste(date(), "", sep=" -- Done"), '\n')
+    inform("Panel selection complete.")
   }
 
 

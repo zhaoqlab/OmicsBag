@@ -24,6 +24,7 @@ testthat::test_that("METH coverage gate uses model-feature denominator", {
     feature_names = mapping$feature_id,
     omics_type = "METH",
     network_mode = "auto",
+    annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
     network_snapshots = c(STRING = small_string_fixture()),
     feature_mapping = mapping,
     network_min_coverage = 0,
@@ -42,6 +43,7 @@ testthat::test_that("METH source options bypass precomputed cache", {
     feature_names = small_methylation_mapping()$feature_id,
     omics_type = "METH",
     network_mode = "auto",
+    annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
     network_snapshots = c(STRING = small_string_fixture()),
     network_options = list(STRING = list(score_threshold = 900)),
     feature_mapping = small_methylation_mapping(),
@@ -58,6 +60,7 @@ testthat::test_that("METH explicit snapshots bypass precomputed cache", {
     feature_names = small_methylation_mapping()$feature_id,
     omics_type = "METH",
     network_mode = "auto",
+    annotation_bundle = testthat::test_path("fixtures", "network", "annotation"),
     network_snapshots = c(STRING = small_string_fixture()),
     feature_mapping = small_methylation_mapping(),
     return_report = TRUE
