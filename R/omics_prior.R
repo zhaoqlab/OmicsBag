@@ -1,10 +1,3 @@
-# Omics-block utilities for OmicsBag
-
-# ============================================================================
-# Stabilized size prior
-# ============================================================================
-
-# Internal helper: validate and align feature-to-omics assignments.
 .omicsbag_prepare_omics_groups <- function(omics_groups, feature_names = NULL) {
   if (!is.character(omics_groups) && !is.factor(omics_groups)) {
     stop("omics_groups must be a character or factor vector.", call. = FALSE)

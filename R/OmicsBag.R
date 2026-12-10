@@ -131,7 +131,7 @@ utils::globalVariables(c(
 #'   falls back to one core.
 #' @param seed Optional integer seed controlling bootstrap index generation and
 #'   the main reproducibility path. If NULL, the caller's RNG state is used.
-#' @param verbose Logical; report fitting stages, serial bootstrap progress and PERT permutation counts when TRUE. Default FALSE.
+#' @param verbose Logical. Show fitting stages and progress bars for bootstrap fits and permutations (default TRUE). Parallel bootstrap bars show progress per worker. Set FALSE to silence progress messages.
 #' @param cv_group optional vector of group identifiers, one per sample. When
 #'   supplied, all samples from the same group are assigned to the same CV
 #'   fold; classification and survival folds remain approximately stratified.
@@ -376,7 +376,7 @@ utils::globalVariables(c(
                         kneedle_sensitivity=10,kneedle_auto_relax=TRUE,kneedle_relax_factor=0.5,kneedle_min_sensitivity=0.1,
                         use_gpd=FALSE, gpd_method="mle",permutation_replicates=1000,max_permutation_replicates=2000,permutation_batch_size=100,
                         gpd_min_exceedances=20L,gpd_bootstrap_replicates=200L,
-                        verbose=FALSE,
+                        verbose=TRUE,
                         nfolds=4,cv_group=NULL,foldid=NULL,
                         plot=c("none", "selected", "all"),plot_file=NULL,
                         filter_method="none",
@@ -447,6 +447,13 @@ utils::globalVariables(c(
   inform <- function(...) {
     if (isTRUE(verbose)) message(...)
     invisible(NULL)
+  }
+  progress <- function(label, done, total, detail = "") {
+    fraction <- min(1, done / total)
+    filled <- floor(20 * fraction)
+    inform(sprintf("%s [%s%s] %3.0f%% (%d/%d)%s", label,
+                   strrep("=", filled), strrep(" ", 20L - filled),
+                   100 * fraction, done, total, detail))
   }
   family <- match.arg(family)
   size_prior_resolved <- .omicsbag_resolve_size_prior(
@@ -1072,9 +1079,7 @@ utils::globalVariables(c(
     if (is.null(plot_file)) filename else file.path(dirname(plot_file), filename)
   }
 
-  ## INIT process
 
-  ## set random.seed and initialize runtime tracking
   sts <- Sys.time()
 
   if (!is.null(covariates)){
@@ -1158,7 +1163,6 @@ utils::globalVariables(c(
       )
     }
   }
-  ## INIT end
   inform(paste(date(), "", sep=" -- INIT process completed, start analyzing "), '\n')
 
   ## Process user/network/omics priors and convert to penalty_factor
@@ -1169,6 +1173,7 @@ utils::globalVariables(c(
   network_prior_details <- NULL
 
   if (network_prior %in% c("auto", "custom", "manual")) {
+    inform("Preparing network priors...")
     network_prior_details <- build_omics_network_prior(
       feature_names = colnames(mat),
       omics_groups = omics_groups,
@@ -1403,6 +1408,7 @@ utils::globalVariables(c(
   }
   alpha_foldid <- cv_foldid_original
   if (!is.null(alpha_grid)) {
+    inform("Tuning learner alpha...")
     alpha_design <- .append_omicsbag_covariates(
       mat, penalty_factor, covariates
     )
@@ -1436,14 +1442,11 @@ utils::globalVariables(c(
     )
   }
 
-  # bagging fit for one bootstrap iteration
-  # boot for one time.
   boot.once<-function(sampleIndex,
                       use_aggregation=c("frequency", "oob"), outcome_data=out.mat,
                       calculate_oob=TRUE, alpha_value=alpha,
                       bootstrap_id=NA_integer_){
 
-    # Identify OOB indices for weight calculation
     oob_indices <- setdiff(seq_len(nrow(mat)), sampleIndex)
 
     assay_x <- mat[sampleIndex, , drop = FALSE]
@@ -1560,7 +1563,6 @@ utils::globalVariables(c(
       foldid_boot <- NULL
     }
 
-    # fit one observed or outcome-permuted learner model
     boot.indiv <- function() {
       out <- effectdata.y
       foldid_use <- foldid_boot
@@ -1647,13 +1649,11 @@ utils::globalVariables(c(
     if (use_aggregation == "oob" && calculate_oob &&
         length(oob_indices) > 0) {
       oob_valid <- FALSE
-      # Only calculate weight for non-permuted case
       if (is.null(selection$model)) {
         oob_failure_reason <- "model_fit_failed"
       } else {
         model <- selection$model
 
-        # Prepare OOB data
         X_oob <- mat[oob_indices, biological_feature_names, drop = FALSE]
         if (!is.null(covariates)) {
           X_oob <- cbind(X_oob, covariates[oob_indices, , drop = FALSE])
@@ -1739,8 +1739,6 @@ utils::globalVariables(c(
                     index.list.bootonce=bootstrap_index_list, calculate_oob=TRUE,
                     alpha_value=alpha, show_progress=FALSE){
     marker_candidate <- colnames(mat)
-    selecVlist1 <- list()
-    #index new list for bagging
     if (is.null(index.list.bootonce)) {
       index.list.bootonce<-list()
       for(i in 1:bootstrap_replicates){
@@ -1749,39 +1747,40 @@ utils::globalVariables(c(
       }
     }
 
-    if (use_parallel) {
-      selecVlist1 <- parallel::mclapply(seq_along(index.list.bootonce), function(i) {
-        boot.once(index.list.bootonce[[i]],
-                  use_aggregation=aggregation,
-                  outcome_data=outcome_data, calculate_oob=calculate_oob,
-                  alpha_value=alpha_value,
-                  bootstrap_id=i)
-      }, mc.cores = cores, mc.preschedule=TRUE, mc.cleanup=TRUE)
-    }else{
-      report_every <- ceiling(bootstrap_replicates / 10)
-      selecVlist1 <- lapply(seq_along(index.list.bootonce), function(i) {
-        result <- boot.once(index.list.bootonce[[i]],
-                  use_aggregation=aggregation,
-                  outcome_data=outcome_data, calculate_oob=calculate_oob,
-                  alpha_value=alpha_value,
-                  bootstrap_id=i)
-        if (show_progress && (i %% report_every == 0L || i == bootstrap_replicates)) {
-          inform(sprintf("Bootstrap %d/%d", i, bootstrap_replicates))
+    ids <- seq_along(index.list.bootonce)
+    workers <- if (use_parallel) min(cores, length(ids)) else 1L
+    if (show_progress) progress("Bootstrap", 0L, length(ids))
+    fit_bag <- function(i) {
+      result <- boot.once(index.list.bootonce[[i]], use_aggregation = aggregation,
+                          outcome_data = outcome_data, calculate_oob = calculate_oob,
+                          alpha_value = alpha_value, bootstrap_id = i)
+      if (show_progress) {
+        # Prescheduled fork workers receive indices in round-robin order.
+        worker <- (i - 1L) %% workers + 1L
+        done <- (i - 1L) %/% workers + 1L
+        total <- (length(ids) - worker) %/% workers + 1L
+        if (done %% ceiling(total / 10) == 0L || done == total) {
+          label <- if (workers == 1L) "Bootstrap" else paste("Bootstrap worker", worker)
+          progress(label, done, total)
         }
-        result
-      })
+      }
+      result
     }
-    if (show_progress && use_parallel) inform("Bootstrap fits completed.")
+    if (use_parallel) {
+      selecVlist1 <- parallel::mclapply(ids, fit_bag, mc.cores = cores,
+                                        mc.preschedule = TRUE, mc.cleanup = TRUE)
+      if (show_progress) progress("Bootstrap", length(ids), length(ids))
+    } else {
+      selecVlist1 <- lapply(ids, fit_bag)
+    }
 
     {
       # Each call returns one observed-score vector. Outcome permutations call
       # this function repeatedly with a permuted outcome and reuse the same
       # bootstrap index list; no separate nested permutation branch is needed.
       if (aggregation == "frequency") {
-        # Original frequency-based method
         out.vec<-rep(0,length(marker_candidate))
         names(out.vec)<-marker_candidate
-        # Extract selections from the new structure
         all_selections <- lapply(selecVlist1, function(x) x$selected)
         tablecount1 <- table(unlist(all_selections))
         out.vec[intersect(names(tablecount1), names(out.vec))] <- tablecount1[intersect(names(tablecount1), names(out.vec))]
@@ -1793,7 +1792,6 @@ utils::globalVariables(c(
           fit_valid=vapply(selecVlist1, function(x) isTRUE(x$valid_fit), logical(1))
         ))  # Return list for consistency
       } else {
-        # Performance-weighted method
         weighted_scores <- rep(0, length(marker_candidate))
         names(weighted_scores) <- marker_candidate
         all_weights <- numeric(bootstrap_replicates)
@@ -2633,6 +2631,8 @@ utils::globalVariables(c(
       valid < permutation_replicates ||
         (attempted > 0L && valid / attempted < min_valid_permutation_rate)
     }
+    report_every <- max(1, ceiling(permutation_replicates / 10))
+    if (verbose) progress("Valid permutations", 0L, permutation_replicates)
     while (needs_more() && attempted < max_permutation_replicates) {
       attempted <- attempted + 1L
       permuted_outcome <- out.mat[sample.int(nrow(out.mat)), , drop=FALSE]
@@ -2673,6 +2673,11 @@ utils::globalVariables(c(
         if (isTRUE(keep_permutation_scores)) permutation_scores_internal[, valid] <- perm_score
         exceedances <- exceedances + as.integer(perm_score >= observed_score)
         max_scores[valid] <- max(perm_score)
+      }
+      if (verbose && (attempted %% report_every == 0L || !needs_more() ||
+                      attempted == max_permutation_replicates)) {
+        progress("Valid permutations", valid, permutation_replicates,
+                 sprintf(", %d attempted", attempted))
       }
       diagnostics[[attempted]] <- data.frame(
         attempt_id=attempted, valid=!is.null(perm_score),
@@ -2731,8 +2736,6 @@ utils::globalVariables(c(
 
   if (selection_method=="PERT") {
     p_value_source <- "frequency_pert"
-    # Permutation Tests
-    #construct datalist with permutation
     inform(paste(date(), "", sep=" -- permutate index "), '\n')
     if (!is.null(cv_group)) {
       stop("PERT outcome permutation does not support cv_group because unrestricted sample permutation would break group exchangeability. Use ungrouped data or a future block-permutation implementation.",
@@ -2765,11 +2768,13 @@ utils::globalVariables(c(
       ) else stats::setNames(integer(ncol(mat)), colnames(mat))
       valid_permutation <- logical(N)
       report_permutations <- function(done) {
-        inform(sprintf("PERT permutations: %d attempted, %d valid",
-                       attempted_before + done, valid_before + sum(valid_permutation)))
+        progress("PERT valid permutations", valid_before + sum(valid_permutation),
+                 permutation_replicates, sprintf(", %d attempted", attempted_before + done))
       }
+      report_every <- min(permutation_batch_size, ceiling(N / 10))
+      if (verbose && attempted_before == 0L) report_permutations(0L)
       for (i in seq_len(N)) {
-        if (verbose && i > 1L && (i - 1L) %% permutation_batch_size == 0L) {
+        if (verbose && i > 1L && (i - 1L) %% report_every == 0L) {
           report_permutations(i - 1L)
         }
         permuted_outcome <- out.mat[sample.int(nrow(mat)), , drop = FALSE]
@@ -2805,8 +2810,6 @@ utils::globalVariables(c(
     }
 
     get.plist <- function(permut.list) {
-      # permut.list is from permutation
-      # N is the total permutation times
 
       if (!isTRUE(permut.list$matrix)) {
         if (permut.list$n < permutation_replicates) {
@@ -2828,10 +2831,8 @@ utils::globalVariables(c(
                              names(observed_scores))))
       }
       out.df <- as.matrix(permut.list$scores)
-      # features saved in df will be shown else the entities will be 0
       inform(paste(date(), "", sep=" -- getting pvalue "), '\n')
 
-      #get permutation pvalue
       pvalue.list <- stats::setNames(rep(NA_real_, length(observed_scores)),
                               names(observed_scores))
       fallback_reasons <- stats::setNames(rep(NA_character_, length(observed_scores)),
@@ -2899,7 +2900,6 @@ utils::globalVariables(c(
       return(list(add.more, out.df, pvalue.list, fallback_reasons, gpd_used))
     }
 
-    # we must first do permutation_replicates times permutation
     permut.list <- get.permutation(permutation_replicates)
     judgement <- get.plist(permut.list)
     pert_scores_internal <- judgement[[2]]
@@ -2973,7 +2973,6 @@ utils::globalVariables(c(
     settings$gpd_used_count <- if (isTRUE(use_gpd)) sum(gpd_used_features) else 0L
     settings$gpd_used_rate <- if (isTRUE(use_gpd) && length(gpd_used_features))
       mean(gpd_used_features) else 0
-    #FDR calculation
     inform(paste(date(), "", sep=" -- Pvalue adjusting "), '\n')
     FDR.list <- stats::p.adjust(pvalue.list, method = "BH", n = ncol(mat))
     res.df$p_value <- pvalue.list
@@ -3081,8 +3080,7 @@ utils::globalVariables(c(
 
     if (selection_method=="PST"){
       inform("Using exploratory binomial PST...", '\n')
-      # frequency uses the original binomial PST; OOB performance
-      # uses the restored original binomial PST on OOB equivalent counts.
+      # OOB-PST applies the binomial cutoff to equivalent selection counts.
       if (aggregation == "oob") {
         if (is.null(weighted_pvalue)) {
           stop(
@@ -3513,7 +3511,7 @@ OmicsBag <- function(data, outcome,
                         kneedle_sensitivity=10,kneedle_auto_relax=TRUE,kneedle_relax_factor=0.5,kneedle_min_sensitivity=0.1,
                         use_gpd=FALSE, gpd_method="mle",permutation_replicates=1000,max_permutation_replicates=2000,permutation_batch_size=100,
                         gpd_min_exceedances=20L,gpd_bootstrap_replicates=200L,
-                        verbose=FALSE,
+                        verbose=TRUE,
                         nfolds=4,cv_group=NULL,foldid=NULL,
                         plot=c("none", "selected", "all"),plot_file=NULL,
                         filter_method="none",filter_threshold_method="rank",filter_fdr_cutoff=0.05,filter_rank_fraction=0.05,filter_min_features=-Inf,filter_max_features=Inf,

@@ -1,4 +1,4 @@
-testthat::test_that("network interface is converged to none/auto/manual", {
+testthat::test_that("model and network builder expose their network mode controls", {
   f <- names(formals(OmicsBag))
   testthat::expect_true("network_prior" %in% f)
   testthat::expect_false("network_weighting" %in% f)

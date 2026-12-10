@@ -1,4 +1,4 @@
-testthat::test_that("public mapping API is converged", {
+testthat::test_that("model and network prior accept a common feature mapping", {
   f <- names(formals(OmicsBag))
   testthat::expect_true(all(c("feature_mapping", "annotation_bundle") %in% f))
   testthat::expect_false("network_feature_ids" %in% f)

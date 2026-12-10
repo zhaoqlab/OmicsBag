@@ -31,7 +31,7 @@ OmicsBag(
   permutation_batch_size = 100,
   gpd_min_exceedances = 20L,
   gpd_bootstrap_replicates = 200L,
-  verbose = FALSE,
+  verbose = TRUE,
   nfolds = 4,
   cv_group = NULL,
   foldid = NULL,
@@ -181,7 +181,7 @@ before GPD tail fitting; smaller tails use the empirical P-value.}
 \item{gpd_bootstrap_replicates}{Number of parametric-bootstrap replicates used to
 calibrate the GPD Anderson--Darling goodness-of-fit test.}
 
-\item{verbose}{Logical; report fitting stages, serial bootstrap progress and PERT permutation counts when TRUE. Default FALSE.}
+\item{verbose}{Logical. Show fitting stages and progress bars for bootstrap fits and permutations (default TRUE). Parallel bootstrap bars show progress per worker. Set FALSE to silence progress messages.}
 
 \item{nfolds}{Integer > 2 used when the learner declares
 \code{internal_cv=TRUE}. The reference glmnet learner uses these folds for

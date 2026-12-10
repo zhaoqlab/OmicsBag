@@ -119,19 +119,36 @@ flowchart TD
 
 ### 准备输入数据
 
-运行以下初始化代码，再执行后续示例。三种结局均来自同一份 `clinical.csv`，不需要重新编码标签或分别创建临床表。使用自己的数据时，将 `example_dir` 设置为输入目录，并提供所选结局对应的列；特征和样本标识符应唯一，组学矩阵应为有限数值（不含 NA、NaN 或 Inf）。临床表的行根据样本 ID 与组学矩阵的列匹配。
+**使用包内示例**：直接运行下方代码，再选择二分类、连续结局或 Cox 示例。
+
+**使用自己的数据**：准备带表头的逗号分隔文件（CSV），按上面的三张示例表排布。单组学分析只需一张组学表和一张临床表。联合分析为每种组学各准备一张表。
+
+| 文件 | 第一列 | 其余各列 |
+| --- | --- | --- |
+| RNA 或蛋白组 | 每行一个特征，填写该组学内唯一的特征 ID | 每列一个样本，列名为唯一的样本 ID，单元格为预处理后的有限数值。基因名以外的注释列应单独保存。 |
+| 临床表 | 每行一个样本，填写与组学表列名完全一致的样本 ID | 每列一个临床变量。只需提供本次分析用到的结局列；参与拟合的样本须有完整结局。 |
+
+**改哪里**：把下方的整行 `example_dir <- system.file(...)` 换成 `example_dir <- "data/my_study"`，再把三个文件名改为自己的文件名。这个相对路径从 R 当前工作目录（`getwd()`）开始。单组学分析可以忽略 `protein_file`。随后在所选模型的 `OmicsBag()` 调用中按下表替换参数。
+
+| 分析 | 临床表举例 | 调用中对应的参数 |
+| --- | --- | --- |
+| 二分类 | `response` 列含 `R`、`NR` | `outcome = "response", positive_class = "R"`。前者填列名，后者填阳性类别的实际取值。 |
+| 连续结局 | `tumor_change_pct` 列为数值 | `outcome = "tumor_change_pct", family = "gaussian"` |
+| Cox 生存分析 | `pfs_time` 为随访时间，`pfs_status` 中 1 为事件、0 为删失 | `outcome = c("pfs_time", "pfs_status"), family = "cox", cox_event = 1`。先填时间列，再填状态列；若事件标签为 `"died"`，则填 `cox_event = "died"`。 |
 
 ```r
 library(OmicsBag)
-# 自有数据：将下一行替换为 example_dir <- "E:/CPTAC_COAD"，再将 file.path() 中的文件名改为实际文件名。
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
+rna_file <- "rna.csv"
+clinical_file <- "clinical.csv"
+protein_file <- "protein.csv"
 
 read_assay <- function(path) {
   as.matrix(read.csv(path, row.names = 1, check.names = FALSE))
 }
 
-rna <- read_assay(file.path(example_dir, "rna.csv"))
-clinical <- read.csv(file.path(example_dir, "clinical.csv"), row.names = 1)
+rna <- read_assay(file.path(example_dir, rna_file))
+clinical <- read.csv(file.path(example_dir, clinical_file), row.names = 1, check.names = FALSE)
 
 make_se <- function(assay, clinical) {
   stopifnot(is.numeric(assay), all(is.finite(assay)),
@@ -150,6 +167,8 @@ se <- make_se(rna, clinical)
 如果仅开展联合分析，而部分 RNA 样本缺少临床记录，可跳过上述最后一行，在第 2.1 节完成组学数据与临床结局匹配后再构建 `se_multi`。
 
 OmicsBag 使用 `SummarizedExperiment` 中的第一个 assay，并调用 `as.matrix()`。因此，稀疏矩阵或延迟加载的数据在转换为稠密矩阵时可能需要较多内存。拟合前请根据数据平台完成适当的归一化、数值变换、质量控制和缺失值处理。评估预测性能时，应在每个训练集划分内确定数据依赖的预处理参数并执行特征选择。
+
+所有 `OmicsBag()` 拟合默认显示 bootstrap 进度条；并行运行时分别显示各工作进程的完成数。置换分析还会显示有效置换数和尝试数。批量运行时可设置 `verbose = FALSE` 关闭进度提示。
 
 ### 二分类
 
@@ -206,6 +225,8 @@ omicsbag_selected_features(survival_fit)
 Cox 结果复现时应固定 R 和 `glmnet` 版本，因为不同依赖版本对 ties 的处理能力可能不同。
 
 使用自己的数据时，`outcome` 依次指定随访时间列和事件状态列，`cox_event` 指定状态列中代表事件发生的标签（而非列名）。例如，状态列使用 `0/1` 时可设置 `cox_event = 1`；使用 `"censored"/"event"` 时设置 `cox_event = "event"`；若总生存结局使用 `"alive"/"died"`，则设置 `cox_event = "died"`。软件将指定标签编码为事件（1），另一状态编码为未观察到事件（0）。随访时间单位应统一，拟合前请处理所选结局的缺失值。 预检使用相同的事件标签，例如 `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`。
+
+**事件数如何影响 Cox 分析。** 输入检查要求入模队列至少有 2 个观察事件。默认学习器在每次 bootstrap 的入袋患者中按事件状态分层做交叉验证；当事件和删失两组都存在时，三折 CV 要求每组至少有 3 名不同患者，重复抽中同一患者只计一次。如果启用 OOB 加权，每次重采样还需至少 5 个袋外事件才能计算该次 Cox 评分（默认 `oob_min_event = 5`）。
 
 **常见问题：** 如果 Cox 模型拟合过程中出现收敛警告，建议使用 `glmnet` ≥ 5.2，该版本修正了 Efron 方法处理并列事件时间时的数值计算问题。也可以通过 `learner = omicsbag_glmnet(cox_ties = "breslow")` 指定 Breslow 近似方法。
 
@@ -270,7 +291,7 @@ omicsbag_selected_features(en_auto)
 如果希望使用自定义组学块名称，可以直接在命名列表中设置：
 
 ```r
-protein <- read_assay(file.path(example_dir, "protein.csv"))
+protein <- read_assay(file.path(example_dir, protein_file))
 named_blocks <- integrate_omics_data(
   list(
     transcriptome = t(rna),
@@ -285,7 +306,7 @@ head(named_blocks$omics_groups)
 该代码会生成 `transcriptome::TP53` 和 `protein_panel::TP53` 等特征 ID。使用网络先验时，可用 `omics_type = c(transcriptome = "RNA", protein_panel = "PROTEIN")` 映射到标准组学类型；自定义规模权重时使用相同名称，例如 `omics_weights = c(transcriptome = 1, protein_panel = 1.5)`。
 
 ```r
-protein <- read_assay(file.path(example_dir, "protein.csv"))
+protein <- read_assay(file.path(example_dir, protein_file))
 
 # Inspect overlap before integrating (input CSVs have samples in columns).
 shared <- intersect(colnames(rna), colnames(protein))
@@ -753,7 +774,7 @@ pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
   bootstrap_replicates = 20, permutation_replicates = 20,
-  max_permutation_replicates = 20, verbose = TRUE, seed = 1
+  max_permutation_replicates = 20, seed = 1
 )
 omicsbag_selected_features(pert)
 ```

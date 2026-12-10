@@ -119,20 +119,36 @@ The example represents a synthetic solid-tumor treatment cohort of 96 patients (
 
 ### Prepare the input data
 
-Run this setup before the examples below. All three outcomes are stored in the same `clinical.csv`; no label recoding or separate clinical files are needed. To use your own data, set `example_dir` to your input directory and provide the columns required for the chosen outcome. Use unique feature and sample identifiers and a finite numeric assay (no NA, NaN or Inf). Clinical rows are matched to assay columns by sample ID.
+**Packaged example.** Run the setup below, then choose the binary, continuous or Cox example.
+
+**Your own data.** Prepare comma-separated files (CSV) with column headers, following the example tables above. A single-omics analysis needs one assay file and one clinical file. For a joint analysis, prepare one file per assay.
+
+| File | First column | Remaining columns |
+| --- | --- | --- |
+| RNA or protein | One row per feature, identified by an ID unique within the assay | One column per sample, headed by a unique sample ID. Cells contain finite numeric measurements after preprocessing. Keep additional feature annotations in a separate table. |
+| Clinical | One row per sample, identified by the exact ID used in the assay headers | One column per clinical variable. Include the outcome columns needed for your analysis and complete outcome values for the samples used in the fit. |
+
+**What to replace.** Replace the entire `example_dir <- system.file(...)` line below with `example_dir <- "data/my_study"`, then edit the filenames. This relative path starts at the current R working directory (`getwd()`). You can ignore `protein_file` for a single RNA assay. In the `OmicsBag()` call for your chosen outcome, replace the arguments as follows.
+
+| Analysis | Example clinical columns | Arguments in the model call |
+| --- | --- | --- |
+| Binary | `response` contains `R` and `NR` | `outcome = "response", positive_class = "R"`. Supply the column name and the actual label of the positive class. |
+| Continuous | `tumor_change_pct` contains numeric values | `outcome = "tumor_change_pct", family = "gaussian"` |
+| Cox survival | `pfs_time` records follow-up time. In `pfs_status`, 1 denotes an event and 0 denotes censoring. | `outcome = c("pfs_time", "pfs_status"), family = "cox", cox_event = 1`. Give time first and status second. For an event label of `"died"`, use `cox_event = "died"`. |
 
 ```r
 library(OmicsBag)
-# For your files, replace the next line with example_dir <- "E:/CPTAC_COAD"
-# and use your filenames in the file.path() calls.
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
+rna_file <- "rna.csv"
+clinical_file <- "clinical.csv"
+protein_file <- "protein.csv"
 
 read_assay <- function(path) {
   as.matrix(read.csv(path, row.names = 1, check.names = FALSE))
 }
 
-rna <- read_assay(file.path(example_dir, "rna.csv"))
-clinical <- read.csv(file.path(example_dir, "clinical.csv"), row.names = 1)
+rna <- read_assay(file.path(example_dir, rna_file))
+clinical <- read.csv(file.path(example_dir, clinical_file), row.names = 1, check.names = FALSE)
 
 make_se <- function(assay, clinical) {
   stopifnot(is.numeric(assay), all(is.finite(assay)),
@@ -151,6 +167,8 @@ se <- make_se(rna, clinical)
 For a joint-only analysis, skip the last line if the RNA-only samples do not all have clinical records; construct `se_multi` after matching assays and clinical outcomes in Section 2.1.
 
 OmicsBag uses the first assay in a `SummarizedExperiment` and calls `as.matrix()`. A sparse or delayed input can therefore require memory for a dense matrix. Perform platform-appropriate normalization, transformation, quality control and missing-value handling before fitting. For predictive evaluation, learn data-dependent preprocessing and feature selection within each training split.
+
+All `OmicsBag()` fits display bootstrap progress by default. Parallel fits report each worker’s completed fits. Permutation analyses also report valid and attempted permutations. Set `verbose = FALSE` to silence progress for batch runs.
 
 ### Binary classification
 
@@ -208,6 +226,8 @@ With 20 bootstrap replicates and `seed = 1`, the reference run selected
 because tie-handling capabilities can differ between dependency versions.
 
 For your own data, specify the follow-up time and event-status columns, in that order, through `outcome`. Set `cox_event` to the value in the status column that denotes an observed event, not the column name. For example, use `cox_event = 1` for 0/1 coding, `cox_event = "event"` for "censored"/"event", or `cox_event = "died"` for "alive"/"died" in an overall survival analysis. OmicsBag encodes the specified label as 1 (event) and the other status as 0 (no observed event). Use a consistent time unit and handle missing values in the selected outcome before fitting. Pass the same event label to the input check, for example `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`.
+
+**Event counts in Cox analyses.** The input check requires at least two observed events in the analysis cohort. The default learner stratifies inner cross-validation by event status among the patients in each bootstrap draw. When both events and censored observations are present, three-fold CV requires at least three distinct in-bag patients per group. If OOB weighting is enabled, Cox scoring also requires at least five events among the patients left out of that draw by default (`oob_min_event = 5`).
 
 **Troubleshooting:** If convergence warnings occur during Cox model fitting, we recommend using `glmnet` ≥ 5.2, which includes a numerical correction for Efron's method of handling tied event times. Alternatively, specify the Breslow approximation using `learner = omicsbag_glmnet(cox_ties = "breslow")`.
 
@@ -272,7 +292,7 @@ The following examples consistently use `RNA` and `PROTEIN`. To add a third pair
 To use custom block names, set them directly in the named list:
 
 ```r
-protein <- read_assay(file.path(example_dir, "protein.csv"))
+protein <- read_assay(file.path(example_dir, protein_file))
 named_blocks <- integrate_omics_data(
   list(
     transcriptome = t(rna),
@@ -291,7 +311,7 @@ For custom size weights, use the same names, for example
 `omics_weights = c(transcriptome = 1, protein_panel = 1.5)`.
 
 ```r
-protein <- read_assay(file.path(example_dir, "protein.csv"))
+protein <- read_assay(file.path(example_dir, protein_file))
 
 # Inspect overlap before integrating (input CSVs have samples in columns).
 shared <- intersect(colnames(rna), colnames(protein))
@@ -761,7 +781,7 @@ pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
   bootstrap_replicates = 20, permutation_replicates = 20,
-  max_permutation_replicates = 20, verbose = TRUE, seed = 1
+  max_permutation_replicates = 20, seed = 1
 )
 omicsbag_selected_features(pert)
 ```

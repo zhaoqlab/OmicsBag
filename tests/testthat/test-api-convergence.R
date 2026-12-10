@@ -1,4 +1,4 @@
-testthat::test_that("public inference API is converged", {
+testthat::test_that("OmicsBag exposes aggregation and inference controls", {
   f <- names(formals(OmicsBag))
   testthat::expect_true(all(c(
     "aggregation", "selection_method", "permutation",
@@ -7,7 +7,7 @@ testthat::test_that("public inference API is converged", {
   ) %in% f))
 })
 
-testthat::test_that("PST selection helper uses the converged PST column", {
+testthat::test_that("PST selection uses adjusted PST values", {
   x <- data.frame(
     feature = c("A", "B", "C"),
     frequency = c(10L, 8L, 1L),

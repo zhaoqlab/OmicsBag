@@ -1,4 +1,3 @@
-% Generated manually pending roxygen2 regeneration
 \name{omicsbag_session_info}
 \alias{omicsbag_session_info}
 \title{Report the OmicsBag analysis environment}

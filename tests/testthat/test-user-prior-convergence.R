@@ -1,4 +1,4 @@
-testthat::test_that("user prior API is converged", {
+testthat::test_that("OmicsBag exposes feature and network prior controls", {
   f <- names(formals(OmicsBag))
   testthat::expect_true(all(c(
     "prior_features", "prior_feature_weight", "prior_weights",

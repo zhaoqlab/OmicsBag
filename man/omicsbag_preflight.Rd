@@ -1,4 +1,3 @@
-% Generated manually pending roxygen2 regeneration
 \name{omicsbag_preflight}
 \alias{omicsbag_preflight}
 \title{Check an OmicsBag analysis before fitting}

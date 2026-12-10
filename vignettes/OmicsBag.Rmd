@@ -19,7 +19,7 @@ The bundled clinical CSV already uses responder (`R`) and non-responder (`NR`) l
 
 ```{r inputs}
 library(OmicsBag)
-# For your files, replace the next line with example_dir <- "E:/CPTAC_COAD"
+# For your files, replace the next line with example_dir <- "data/my_study"
 # and use your filenames in the file.path() calls.
 example_dir <- system.file("extdata", "toy", package = "OmicsBag", mustWork = TRUE)
 
@@ -160,7 +160,7 @@ pert <- OmicsBag(
   se, outcome = "response", family = "binomial", positive_class = "R",
   selection_method = "PERT", aggregation = "frequency",
   bootstrap_replicates = 20, permutation_replicates = 20,
-  max_permutation_replicates = 20, verbose = TRUE, seed = 1
+  max_permutation_replicates = 20, seed = 1
 )
 omicsbag_selected_features(pert)
 ```

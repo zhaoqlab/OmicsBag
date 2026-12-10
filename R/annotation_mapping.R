@@ -531,7 +531,7 @@ normalize_feature_mapping <- function(feature_names, omics_type = NULL,
     mirna_map_index <- split(seq_len(nrow(precursor_map)), precursor_map$feature_id)
   }
 
-  # The bundled feature map now covers both Illumina 450K probes and TCGA
+  # The bundled feature map covers both Illumina 450K probes and TCGA
   # RPPA peptide targets. Protein/RPPA rows remain distinct features while
   # resolving to one or more canonical genes.
   meth <- block_types %in% c("METHYLATION", "PROTEIN", "PHOSPHOPROTEIN") &

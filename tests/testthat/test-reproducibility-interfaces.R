@@ -141,3 +141,19 @@ testthat::test_that("session metadata records optional packages without loading 
                       error = function(e) NA_character_)
   testthat::expect_identical(unname(versions["ggplot2"]), version)
 })
+
+testthat::test_that("bootstrap progress is on by default and can be silenced", {
+  se <- load_expression_data_for_test()
+  args <- list(data = se, outcome = "label", family = "binomial",
+               selection_method = "PST", bootstrap_replicates = 3L, seed = 42L)
+  shown <- utils::capture.output(
+    visible_fit <- suppressWarnings(do.call(OmicsBag, args)), type = "message"
+  )
+  quiet <- utils::capture.output(
+    quiet_fit <- suppressWarnings(do.call(OmicsBag, c(args, list(verbose = FALSE)))),
+    type = "message"
+  )
+  testthat::expect_true(any(grepl("Bootstrap .*100% \\(3/3\\)", shown)))
+  testthat::expect_length(quiet, 0L)
+  testthat::expect_identical(visible_fit$results, quiet_fit$results)
+})
