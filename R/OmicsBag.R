@@ -42,326 +42,6 @@ utils::globalVariables(c(
   result
 }
 
-#' One-step main function of OmicsBag framework
-#'
-#' A one-step bootstrap feature-selection framework. Model fitting is delegated
-#' to a lightweight learner adapter; \code{glmnet} is the reference learner,
-#' while alternative machine-learning algorithms can implement the same fit,
-#' predict, selected-feature, importance, and capability contract. Several
-#' cutoff methods (exploratory PST, CEP, and empirical PERT) are available for
-#' the observed bootstrap selection score.
-#'
-
-#'
-#' @param data A \code{SummarizedExperiment} with features in rows, samples in
-#'   columns, and outcome columns in \code{colData(data)}. OmicsBag uses the
-#'   first assay and converts it with \code{as.matrix()} before fitting; for
-#'   multi-assay objects, place the intended assay first. Delayed or sparse
-#'   assays may therefore be materialized as dense matrices in memory.
-#' @param outcome Variables which must be the column name of the outcome variables matrix were used to construct models.
-#' @param positive_class Class label to encode as 1 for binomial outcomes.
-#'   Supplying this is strongly recommended whenever the class labels have
-#'   clinical meaning. If NULL, numeric 0/1 keeps 1 as the positive class;
-#'   other two-class outcomes require an explicit \code{positive_class} so
-#'   clinically meaningful class direction is never guessed.
-#' @param bootstrap_replicates Number of bootstrap replicates. The default is
-#'   1000; smaller values reduce runtime but may produce less stable selection.
-#' @param bootstrap_replace Logical; sample with replacement in each bootstrap replicate.
-#' @param bootstrap_sample_ratio Positive bootstrap sample-size ratio relative to the input sample count; default 1.
-#' @param learner \code{"glmnet"} (default) uses \code{omicsbag_glmnet()}; otherwise an
-#'   object created by \code{omicsbag_learner()}. The current reference learner
-#'   is glmnet. Alternative learners must explicitly declare supported outcome
-#'   families and optional capabilities such as feature-prior penalties and OOB
-#'   performance scoring.
-#' @param family Character specifying the outcome format. `binomial` and
-#'   `multinomial` require one outcome column and exactly two, or at least
-#'   three, observed classes, respectively. `gaussian` and `poisson` require
-#'   one numeric outcome column; Poisson values should be non-negative integer
-#'   counts. `mgaussian` requires at least two numeric outcome columns. `cox`
-#'   requires exactly two columns in `time, status` order; event coding is
-#'   controlled by `cox_event`.
-#' @param cox_event The original value in the Cox status column that denotes an
-#'   observed event and is encoded as 1. The default is `1`; set
-#'   `cox_event = 2` for data using the common 1=censored, 2=event convention.
-#'   The selected event label and the complete mapping are stored in
-#'   `outcome_mapping`.
-#' @param final_prior_bounds Two finite positive values \code{c(lower, upper)}
-#'   defining the allowed final biological-prior range. The default is
-#'   \code{c(0.5, 2)} and applies consistently to generated, direct, and
-#'   combined priors.
-#' @param min_bootstrap_fit_rate Minimum fraction of valid bootstrap model fits
-#'   required for the observed bagging run and for each permutation-calibration
-#'   run. Default 0.5.
-#' @param min_valid_permutation_rate Minimum fraction of valid outcome-permutation replicates required for empirical inference.
-#' @param covariates optional clinical covariate data for Cox
-#'   models. Covariates are unpenalized adjustment variables and are not part
-#'   of the OmicsBag feature vote or feature-selection counts; they must have
-#'   one row per sample and are only valid when `family == "cox"`.
-#'   Character and factor columns are dummy encoded; meaningful row names are
-#'   aligned to the `SummarizedExperiment` sample names. Automatically generated
-#'   data-frame row names are interpreted positionally; explicit row names,
-#'   including numeric-looking IDs such as `"1"`, are matched by sample name.
-#' @param permutation logical; for CEP/PST, add full outcome-permutation calibration. PERT already performs permutation internally.
-#' @param keep_permutation_scores logical; retain valid feature-by-permutation score matrices.
-#' @param selection_method Cutoff/inference method: \code{"CEP"}, \code{"PST"}, or \code{"PERT"}. CEP is the default; PST is
-#'   exploratory and PERT performs empirical outcome permutation.
-#' @param cep_elbow Which detected CEP elbow defines the final panel: \code{"middle"}
-#'   (default), \code{"first"}, or \code{"last"}. The chosen elbow and
-#'   resulting score cutoff are stored in the returned fit object.
-#' @param kneedle_sensitivity numeric, an important parameter that determines how aggressive the elbow points on the curve to be called, smaller means more aggressive and may find more elbow points. Default `kneedle_sensitivity`=10 seems fine, but feel free to try other values. The selection of `kneedle_sensitivity` should be based on the shape of observed frequency curve. It is suggested to try larger sensitivity values first.
-#' @param kneedle_auto_relax if TRUE, will reduce `kneedle_sensitivity` in case no elbow point is found with the set `kneedle_sensitivity`; only valid when `selection_method = "CEP"`.
-#' @param kneedle_relax_factor a numeric value range in (0,1), which `kneedle_sensitivity` is multiplied by to reduce itself; only valid when `kneedle_auto_relax` set to TRUE.
-#' @param kneedle_min_sensitivity a numeric value determines the minimal value that `kneedle_sensitivity` will be relaxed to; only valid when `kneedle_auto_relax` set to TRUE.
-#' @param use_gpd whether to fit Generalized Pareto Distribution to the permutation results to accelerate the process. Only valid when `selection_method = "PERT"`.
-#' @param gpd_method GPD fitting method. The default `"mle"` uses POT maximum
-#'   likelihood; `"bounded_ad"` uses a bounded-tail Anderson--Darling fit with
-#'   deterministic Brent optimization (only valid in PERT mode).
-#' @param permutation_replicates Target number of valid outcome permutations for empirical calibration or PERT.
-#' @param gpd_min_exceedances Minimum positive threshold exceedances required
-#'   before GPD tail fitting; smaller tails use the empirical P-value.
-#' @param gpd_bootstrap_replicates Number of parametric-bootstrap replicates used to
-#'   calibrate the GPD Anderson--Darling goodness-of-fit test.
-#' @param max_permutation_replicates Maximum number of attempted outcome permutations used to reach the target valid count and validity-rate requirement.
-#' @param permutation_batch_size PERT-only positive integer number of additional
-#'   outcome permutations attempted per adaptive extension batch. It is not used
-#'   by the optional CEP/PST empirical permutation calibration.
-#' @param cores Positive integer number of worker processes. \code{cores=1}
-#'   runs serially; values above one use fork-based parallelism where supported.
-#'   Values above two are reduced to two to comply with CRAN policy. Windows
-#'   falls back to one core.
-#' @param seed Optional integer seed controlling bootstrap index generation and
-#'   the main reproducibility path. If NULL, the caller's RNG state is used.
-#' @param verbose Logical. Show fitting stages and progress bars for bootstrap fits and permutations (default TRUE). Parallel bootstrap bars show progress per worker. Set FALSE to silence progress messages.
-#' @param cv_group optional vector of group identifiers, one per sample. When
-#'   supplied, all samples from the same group are assigned to the same CV
-#'   fold; classification and survival folds remain approximately stratified.
-#' @param foldid Optional positive integer CV-fold label for each original
-#'   sample.  When supplied, its labels are reused for global tuning and mapped
-#'   to each bootstrap bag; OmicsBag does not generate replacement folds.
-#' @param nfolds Integer > 2 used when the learner declares
-#'   \code{internal_cv=TRUE}. The reference glmnet learner uses these folds for
-#'   \code{cv.glmnet}; learners with \code{internal_cv=FALSE} receive no fold ID.
-#' @param plot Plot scope: \code{"none"} (default) disables plots,
-#'   \code{"selected"} plots the non-zero/returned feature panel, and
-#'   \code{"all"} appends zero-score candidate features to the final
-#'   frequency plot. Plotting requires the optional \pkg{ggplot2} package.
-#' @param plot_file Optional full path for the final frequency PDF. When NULL,
-#'   plots are printed to the active graphics device. When supplied, CEP/PST
-#'   auxiliary PDFs are saved in the same directory.
-#' @param filter_method the filter method applied to input matrix; default is
-#'   `none` (no outcome-dependent pre-filter). Specific supported methods are
-#'   "pearson", "spearman", "kendall" from \code{\link{cor.test}}, and
-#'   "cox" from \code{\link[survival]{coxph}}. For Cox outcomes, only
-#'   `filter_method = "cox"` is allowed; correlation filtering would discard
-#'   censored observations. Correlation and Cox reports rank features by
-#'   adjusted P-value ascending, then absolute effect size descending; invalid
-#'   P-values are excluded from ranking and cutoffs.
-#' @param filter_threshold_method the method determines the threshold of importance in filters. Supported methods are "fdr" and "rank". Default is "rank"; rank mode retains a proportion of the original input features.
-#' @param filter_fdr_cutoff if `filter_threshold_method` is "fdr", use `filter_fdr_cutoff` as the (adjusted) cut-off p-value. Default is 0.05.
-#' @param filter_rank_fraction if `filter_threshold_method` is "rank", retain the corresponding proportion of the original input features, rounded up with `ceiling()`. Default is 0.05.
-#' @param filter_min_features minimum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is -Inf (not applied).
-#' @param filter_max_features maximum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is Inf (not applied).
-#' @param filter_cox_ties Cox tie handling for the optional Cox pre-filter; one of \code{"efron"} or \code{"breslow"}.
-#' @param aggregation character, feature-score aggregation: "frequency" for
-#'   equal bootstrap voting, "oob" for OOB-performance-weighted voting, or
-#'   "both" to return both branches from one shared OOB-capable bootstrap
-#'   ensemble. If all OOB weights are zero, the requested OOB branch falls back
-#'   to Frequency aggregation with a warning and records the reason in
-#'   \code{settings}; for \code{aggregation = "both"}, the usable result is
-#'   in \code{fit$frequency} and \code{fit$oob} is \code{NULL}.
-#' @param oob_weight_strategy character, transformation applied to raw OOB
-#'   performance scores when \code{aggregation = "oob"} or \code{"both"}.
-#'   The reference/default \code{"raw"} keeps the original non-negative OOB
-#'   scores; \code{"rank"} uses ranks of positive OOB scores and
-#'   \code{"shrink"} shrinks OOB weights toward equal voting. Invalid bags
-#'   retain zero weight.
-#' @param oob_score_metric character, OOB predictive-skill metric used for
-#'   binomial outcomes. \code{"auc"} uses skill above chance and
-#'   \code{"brier"} uses Brier skill relative to the in-bag prevalence null
-#'   model. Other families use their family-specific predictive skills.
-#' @param oob_multiclass_metric character, OOB score used for multinomial
-#'   outcomes. \code{"logloss"} (default) compares multiclass log loss with
-#'   an in-bag class-prevalence null model; \code{"brier"} uses the
-#'   multiclass Brier score and \code{"accuracy"} uses accuracy above the
-#'   majority-class baseline.
-#' @param oob_gamma numeric tuning parameter for \code{"shrink"}. Values near
-#'   0 approximate equal valid-bag voting; values near 1 give more influence to
-#'   OOB performance. The conservative default is 0.25 because predictive OOB
-#'   quality need not identify the exact causal feature inside a correlated block.
-#' @param oob_weight_bounds Two positive bounds applied to transformed OOB bag
-#'   weights under \code{oob_weight_strategy="shrink"}. The conservative
-#'   default \code{c(0.75, 1.25)} prevents a few high-scoring bags from
-#'   dominating feature votes while retaining quality information.
-#' @param oob_min_class integer, minimum number of positive and negative OOB
-#'   samples required before a binomial or multinomial bag receives a performance score.
-#' @param oob_min_event integer, minimum number of observed events required
-#'   before a Cox OOB bag receives a C-index score. Default is 5.
-#' @param runtime_check character, action for large permutation
-#'   workloads. \code{"warn"} (default) reports an approximate workload and
-#'   \code{"none"} suppresses the workload message.
-#' @param gpd_warning_mode character, warning behavior for PERT/GPD
-#'   tail fitting. \code{"summary"} (default) aggregates fallback warnings
-#'   across features, \code{"individual"} emits one warning per fallback,
-#'   and \code{"none"} suppresses fallback warnings while retaining diagnostics.
-#' @param prior_features Optional character vector of user-prioritized feature or gene
-#'   identifiers. Each entry receives the uniform soft boost specified by
-#'   \code{prior_feature_weight}; all other model features remain neutral at one.
-#'   Entries first match exact feature names and then exact suffixes after the last
-#'   \code{"::"}, so a gene such as \code{"TP53"} can match integrated
-#'   features such as \code{"RNA::TP53"} and \code{"PROT::TP53"}. All
-#'   supplied entries must map to at least one model feature. Cannot be combined
-#'   with \code{prior_weights} or a network prior (\code{network_prior="auto"}, \code{"custom"}, or \code{"manual"}).
-#' @param prior_feature_weight One finite number in [1, 2], default 1.25. Uniform
-#'   prior support assigned to features matched by \code{prior_features}. The
-#'   value is bounded again by \code{final_prior_bounds}.
-#' @param prior_weights Optional named or full-length numeric vector of explicit
-#'   per-feature strictly positive prior weights for advanced users. Higher values
-#'   are converted to smaller feature penalty factors. Cannot be combined with
-#'   \code{prior_features} or a network prior (\code{network_prior="auto"}, \code{"custom"}, or \code{"manual"}).
-#' @param omics_groups Character/factor vector or NULL (default). Optional
-#'   omics block assignment for each eligible candidate feature, such as
-#'   \code{"RNA"}, \code{"METH"}, or \code{"PROT"}. It is required when
-#'   \code{size_prior="stabilized"} or \code{size_prior="custom"}, and is
-#'   also used to split an integrated matrix into assay-specific blocks when a
-#'   network prior is active. May be
-#'   named by feature; if named, it is aligned to the assay feature names.
-#' @param size_prior Omics-block weighting mode: \code{"none"} (default),
-#'   \code{"stabilized"}, or \code{"custom"}. \code{"stabilized"} computes
-#'   weights from the actual eligible candidate-feature counts; \code{"custom"}
-#'   uses the user-supplied \code{omics_weights}. The three modes are mutually
-#'   exclusive.
-#' @param size_gamma Stabilized size-correction strength in [0,1], default
-#'   \code{0.25}. Used only when \code{size_prior="stabilized"}. For block
-#'   \eqn{g}, with \eqn{p_g} eligible features,
-#'   \deqn{r_g=p_g^{-1/2}/mean_h(p_h^{-1/2}),}
-#'   \deqn{w_g=1+size_gamma(r_g-1).}
-#'   The default is deliberately conservative.
-#' @param omics_weights Named numeric vector used only when
-#'   \code{size_prior="custom"}. Supply exactly one finite strictly positive
-#'   value for each group in \code{omics_groups}. Values are normalized to
-#'   block mean one before expansion to feature-level prior weights, preserving
-#'   their relative ratios.
-#' @param network_prior \code{"none"} (default), \code{"auto"}, \code{"custom"}, or \code{"manual"}. Automatic
-#'   network prior uses fixed assay-aware defaults and published source-specific
-#'   evidence scores before a common bounded rank-to-prior transform. Defaults:
-#'   RNA = STRING + Reactome; protein/RPPA = STRING + SIGNOR + Reactome;
-#'   phosphoprotein = SIGNOR + STRING; miRNA requires a user-supplied TargetScan
-#'   snapshot in manual mode; methylation = STRING + Reactome only with
-#'   feature-to-gene mapping; CNV/mutation = STRING + Reactome; metabolomics = none. Disease-specific Hetionet
-#'   DWPC is opt-in only when \code{hetionet_disease_id} is supplied. It is
-#'   mutually exclusive with \code{prior_features} and \code{prior_weights},
-#'   but may be combined with \code{size_prior="stabilized"} or
-#'   \code{size_prior="custom"}.
-#' @param omics_type Optional omics-type specification used by network-prior
-#'   source selection and validation.
-#' @param network_snapshots Optional local snapshot configuration for built-in
-#'   network-prior sources. NULL discovers packaged human snapshots when they
-#'   are present; explicit named directories override only those sources. This
-#'   allows manual mode to combine packaged sources with a local snapshot.
-#' @param network_sources Manual network source selection. Used only when
-#'   \code{network_prior="manual"}; omitted source paths can still be
-#'   discovered from \code{OmicsBagNetworkData}.
-#' @param network_source_weights Named manual source weights, required when
-#'   \code{network_prior="manual"}; values are normalized within each block.
-#' @param feature_mapping Optional standardized mapping data.frame or TSV/TXT/CSV/JSON/JSONL path
-#'   with columns feature_id, omics_type, target_id and optional target_id_type. Explicit target_id_type is recommended for user-supplied mappings.
-#'   Built-in human annotation is used for features not explicitly supplied.
-#' @param annotation_bundle Optional OmicsBag annotation-bundle directory or a
-#'   loaded object from \code{load_annotation_bundle()}. NULL uses the bundled
-#'   human annotation.
-#' @param custom_sources Optional named list of user prior sources created by
-#'   \code{omicsbag_custom_source()}. Use \code{network_prior="custom"} for
-#'   automatic evidence-class combination, or \code{"manual"} for explicit weights.
-#' @param hetionet_disease_id Optional exact Hetionet Disease node ID. Hetionet
-#'   is skipped unless this is supplied; when supplied, DWPC scoring is used.
-#' @param network_options Optional named source-specific option list.
-#' @param network_min_coverage Minimum feature coverage required for a network
-#'   source to be retained. Default 0.05.
-#' @param network_strength Non-negative strength used to convert network evidence
-#'   to bounded feature-prior weights. Default 0.25.
-#' @param network_source_error_action Source failure policy: \code{"warn_exclude"}
-#'   (default) or \code{"error"}.
-#' @param keep_bootstrap_indices logical; retain bootstrap sample indices in
-#'   the returned object. Default FALSE; set TRUE for auditability or outcome
-#'   permutation reuse.
-#' @param bootstrap_indices Optional list of bootstrap sample-index vectors.
-#'   It must have one vector per replicate, each with the effective in-bag
-#'   sample size and values in the original sample range.  This enables paired
-#'   comparisons without changing the bootstrap draw.
-#' @param keep_bootstrap_models Logical; retain native fitted learner objects
-#'   in \code{bootstrap$models}. Defaults to FALSE to limit memory use and is
-#'   independent of \code{keep_bootstrap_diagnostics}.
-#' @param keep_bootstrap_diagnostics logical; retain per-bootstrap selection
-#'   lists in the returned object. Default FALSE; \code{bootstrap$summary} is
-#'   always retained.
-#' @param include_zero_features logical; include candidate features with zero
-#'   observed selections in the public result table. Default FALSE preserves
-#'   the compact result; TRUE returns the complete candidate universe for
-#'   auditing and downstream calibration.
-#'
-#' @return An object of class \code{omicsbag_fit}. The top-level fields are:
-#'   \code{results}, the per-feature result table; \code{scores}, containing
-#'   feature-level frequency/weighted scores; \code{bootstrap}, containing the
-#'   always-retained per-bootstrap summary plus optional diagnostics, models,
-#'   indices, and fold assignments; \code{tuning}, containing
-#'   learner-tuning diagnostics; \code{inference}, containing optional
-#'   retained permutation scores; \code{status}, containing explicit performance
-#'   and inference interpretation flags; \code{penalty_factor}; optional
-#'   \code{network_prior} diagnostics; and \code{settings}. Within
-#'   \code{results}, \code{frequency}, \code{score}, and \code{score_type}
-#'   distinguish ordinary frequency from OOB-weighted selection scores. Named
-#'   raw and weighted score vectors are available once under \code{scores}.
-#'
-#' @seealso \code{\link{omicsbag_learner}}, \code{\link{omicsbag_glmnet}},
-#'   \code{\link{integrate_omics_data}}, \code{\link{network_preflight}},
-#'   \code{\link[glmnet]{glmnet}}, and \code{\link[glmnet]{cv.glmnet}}.
-#'
-#'
-#' @examples
-#' data("ExpressionData")
-#' set.seed(19084)
-#'
-#' # binomial
-#' OmicsBag(ExpressionData, "label", bootstrap_replicates=1, family="binomial",
-#'             selection_method="PST", plot = "none")
-#'
-#' \dontrun{
-#' # gaussian
-#' OmicsBag(ExpressionData, "y", bootstrap_replicates=2, family="gaussian",
-#'             selection_method="PST", plot = "none")
-#' OmicsBag(ExpressionData, "y", bootstrap_replicates=2, family="gaussian",
-#'             selection_method="CEP", plot = "none")
-#'
-#'
-#' # cox
-#' OmicsBag(ExpressionData, c("time","status"), bootstrap_replicates=2,
-#'             family="cox", selection_method="PST", plot = "none")
-#' OmicsBag(ExpressionData, c("time","status"), bootstrap_replicates=2, family="cox",
-#'             selection_method="CEP", plot = "none")
-#'
-#'
-#'
-#' # mgaussian
-#' OmicsBag(ExpressionData, c("multi.label.D_1","multi.label.D_2"), bootstrap_replicates=2,
-#'             family="mgaussian", selection_method="PST", plot = "none")
-#' OmicsBag(ExpressionData, c("multi.label.D_1","multi.label.D_2"), bootstrap_replicates=2,
-#'             family="mgaussian", selection_method="CEP", plot = "none")
-#'
-#' # poisson
-#' OmicsBag(ExpressionData, "pois", bootstrap_replicates=10, family="poisson",
-#'             selection_method="PST", plot = "none")
-#' OmicsBag(ExpressionData, "pois", bootstrap_replicates=2, family="poisson",
-#'             selection_method="CEP", plot = "none")
-#'
-#' # Fork-based parallel processing is enabled by cores > 1 on supported
-#' # platforms. Windows automatically falls back to one core.
-#' OmicsBag(ExpressionData, "label", bootstrap_replicates=1000, family="binomial",
-#'             selection_method="PST", plot = "none", cores=2)
-#' }
-#'
-#' @rdname OmicsBag
-#' @name OmicsBag
-#' @usage NULL
 .OmicsBag_single <- function(data, outcome,
                         family=c("gaussian","binomial","poisson","multinomial","cox","mgaussian"),
                         learner="glmnet",
@@ -497,10 +177,7 @@ utils::globalVariables(c(
   }
   network_prior <- match.arg(network_prior)
   if (network_prior %in% c("auto", "custom", "manual")) {
-    # Explicit mapping/snapshot configuration is a user assertion about the
-    # source contract. Fail early by default instead of silently dropping the
-    # only usable source. Automatic discovery retains warning-based exclusion
-    # unless the caller explicitly opts into "error".
+    # Default to errors for user-supplied network configuration and warnings for discovery.
     if (missing(network_source_error_action)) {
       explicit_network_inputs <- any(c(
         !missing(network_snapshots), !missing(feature_mapping),
@@ -1163,7 +840,7 @@ utils::globalVariables(c(
       )
     }
   }
-  inform("Preparing priors.")
+  inform(paste(date(), "", sep=" -- INIT process completed, start analyzing "), '\n')
 
   ## Process user/network/omics priors and convert to penalty_factor
   penalty_factor <- NULL
@@ -1199,7 +876,7 @@ utils::globalVariables(c(
       stop("Network prior returned invalid feature weights.", call. = FALSE)
     }
     final_prior_weights <- network_prior_weights
-    inform(sprintf("Using %s network prior.", network_prior))
+    inform(paste(date(), "", sep=paste0(" -- Using ", network_prior, " network prior ")), '\n')
     retained_sources <- network_prior_details$source_summary
     retained_sources <- retained_sources[retained_sources$status == "retained", , drop = FALSE]
     if (nrow(retained_sources)) {
@@ -1221,7 +898,7 @@ utils::globalVariables(c(
       upper = final_prior_upper
     )
     final_prior_weights <- user_prior$weights
-    inform("Using user-defined prior features.")
+    inform(paste(date(), "", sep = " -- Using user-defined prior feature set "), '\n')
     inform(sprintf(
       "  Matched %d model features from %d prior identifiers; boost = %.3f",
       length(user_prior$matched_features), length(prior_features),
@@ -1269,7 +946,7 @@ utils::globalVariables(c(
     }
     final_prior_weights <- prior_weights
 
-    inform("Using biological prior weights.")
+    inform(paste(date(), "", sep=" -- Using biological prior weights "), '\n')
     inform(sprintf("  Prior weights range: [%.3f, %.3f]",
                     min(prior_weights), max(prior_weights)), '\n')
   }
@@ -1302,7 +979,7 @@ utils::globalVariables(c(
       pmax(omics_prior_weights, final_prior_lower), final_prior_upper
     )
 
-    inform("Using stabilized omics-size prior.")
+    inform(paste(date(), "", sep=" -- Using stabilized omics-size prior "), '\n')
     inform(sprintf(
       "  Block weights (gamma=%.3f): %s",
       size_gamma,
@@ -1342,7 +1019,7 @@ utils::globalVariables(c(
       pmax(custom_omics_prior_weights, final_prior_lower), final_prior_upper
     )
 
-    inform("Using custom omics-block prior.")
+    inform(paste(date(), "", sep=" -- Using custom omics-block prior "), '\n')
     inform(sprintf(
       "  Custom block weights (normalized): %s",
       paste(
@@ -1509,10 +1186,7 @@ utils::globalVariables(c(
     current_penalty_factor <- design$penalty_factor
 
     if (isTRUE(learner_capabilities$internal_cv)) {
-      # Every voting strategy uses the same leakage-safe bootstrap fitting path.
-      # Internal CV folds are built from unique in-bag samples only and then
-      # mapped back to duplicated bootstrap rows. This prevents the OOB-vs-
-      # frequency comparison from being confounded by different CV folds.
+      # Assign CV folds to unique in-bag samples before mapping duplicates.
       unique_inbag <- unique(sampleIndex)
       if (length(unique_inbag) < 3L) {
         return(list(
@@ -1945,12 +1619,13 @@ utils::globalVariables(c(
   weighted_pvalue <- NULL
   weighted_fdr <- NULL
   weighted_pst <- NULL
+  frequency_pst_pi <- NULL
   permutation_scores_internal <- NULL
   permutation_diagnostics <- NULL
   pert_scores_internal <- NULL
   p_value_source <- "none"
 
-  inform("Fitting the observed bootstrap ensemble.")
+  inform(paste(date(), "", sep=" -- start calculating observed frequency "), '\n')
   bagging_result <- bagging(show_progress = verbose)
   aggregation_fallback_used <- isTRUE(bagging_result$oob_fallback_used)
   aggregation_fallback_reason <- if (aggregation_fallback_used) {
@@ -2077,9 +1752,7 @@ utils::globalVariables(c(
     learner_id = learner_id,
     learner_capabilities = learner_capabilities,
     learner_control = learner_control,
-    # Explicit resolved glmnet operating point. This is intentionally separate
-    # from learner_control because alpha may be replaced by alpha-grid tuning
-    # before the bagging run begins.
+    # Record the resolved glmnet parameters after optional tuning.
     glmnet_alpha_final = if (isTRUE(is_glmnet_learner)) as.numeric(alpha) else NULL,
     glmnet_lambda_type = if (isTRUE(is_glmnet_learner)) lambda_type else NULL,
     glmnet_alpha_tuned = if (isTRUE(is_glmnet_learner)) !is.null(alpha_grid) else NULL,
@@ -2169,19 +1842,10 @@ utils::globalVariables(c(
     } else {
       "not_applicable"
     },
-    # PST uses a shared null selection probability across the candidate feature
-    # universe. OmicsBag records this as an exploratory exchangeability/common-pi
-    # assumption rather than claiming that the assumption was empirically verified.
-    pst_exchangeability_status = if (selection_method == "PST") {
-      if (!is.null(final_prior_weights) &&
-          length(unique(round(final_prior_weights, 12))) > 1L) {
-        "likely_violated_by_nonuniform_feature_preference"
-      } else {
-        "shared_null_selection_probability_assumed_not_verified"
-      }
-    } else {
-      "not_applicable"
-    },
+    # PST assumes a common null selection probability across candidate features.
+    nonuniform_feature_prior = !is.null(final_prior_weights) &&
+      length(unique(round(final_prior_weights, 12))) > 1L,
+    pst_exchangeability_status = "not_applicable",
     permutation_multiplicity_methods = if (isTRUE(permutation_calibration)) {
       c("BH", "single_step_maxT")
     } else NULL,
@@ -2198,8 +1862,7 @@ utils::globalVariables(c(
       as.integer(gpd_min_exceedances) else NULL,
     gpd_bootstrap_replicates = if (selection_method == "PERT" && isTRUE(use_gpd))
       as.integer(gpd_bootstrap_replicates) else NULL,
-    # Filled after the permutation/GPD stage.  Initialising here prevents
-    # settings from depending on evaluation order.
+    # GPD diagnostics are populated during permutation inference.
     gpd_fallback_count = if (selection_method == "PERT" && isTRUE(use_gpd)) 0L else NULL,
     gpd_fallback_reasons = if (selection_method == "PERT" && isTRUE(use_gpd)) integer() else NULL,
     positive_class_requested = if (is.null(positive_class)) NULL else
@@ -2356,11 +2019,21 @@ utils::globalVariables(c(
       model_size_oob_weight_spearman
     current_settings$model_size_oob_weight_pearson <-
       model_size_oob_weight_pearson
-    if (!is.null(weighted_pst)) {
-      current_settings$pst_calibration <- if (aggregation == "oob")
-        "half_up_equivalent_count_binomial" else "binomial_selection_count"
+    current_settings$pst_exchangeability_status <- if (selection_method == "PST") {
+      if (isTRUE(current_settings$nonuniform_feature_prior)) {
+        "likely_violated_by_nonuniform_feature_preference"
+      } else {
+        "shared_null_selection_probability_assumed_not_verified"
+      }
+    } else "not_applicable"
+    if (selection_method == "PST" && aggregation == "oob" && !is.null(weighted_pst)) {
+      current_settings$pst_calibration <- "half_up_equivalent_count_binomial"
       current_settings$pst_pi <- weighted_pst$pi
       current_settings$pst_bootstrap_replicates <- weighted_pst$bootstrap_replicates
+    } else if (selection_method == "PST" && aggregation == "frequency") {
+      current_settings$pst_calibration <- "binomial_selection_count"
+      current_settings$pst_pi <- if (is.null(frequency_pst_pi)) 0 else frequency_pst_pi
+      current_settings$pst_bootstrap_replicates <- fit_valid_count
     }
     current_settings
   }
@@ -2609,7 +2282,7 @@ utils::globalVariables(c(
     if (is.null(bootstrap_index_list)) {
       stop("Permutation calibration requires observed bootstrap indices.", call. = FALSE)
     }
-    inform("Calibrating scores with outcome permutations.")
+    inform(paste(date(), "", sep=" -- empirical outcome permutation calibration "), '\n')
     observed_score <- if (aggregation == "oob") {
       as.numeric(weighted_scores[colnames(mat)]) / max(1L, fit_valid_count)
     } else {
@@ -2736,7 +2409,7 @@ utils::globalVariables(c(
 
   if (selection_method=="PERT") {
     p_value_source <- "frequency_pert"
-    inform("Starting PERT permutations.")
+    inform(paste(date(), "", sep=" -- permutate index "), '\n')
     if (!is.null(cv_group)) {
       stop("PERT outcome permutation does not support cv_group because unrestricted sample permutation would break group exchangeability. Use ungrouped data or a future block-permutation implementation.",
            call. = FALSE)
@@ -2831,7 +2504,7 @@ utils::globalVariables(c(
                              names(observed_scores))))
       }
       out.df <- as.matrix(permut.list$scores)
-      inform("Calculating permutation P-values.")
+      inform(paste(date(), "", sep=" -- getting pvalue "), '\n')
 
       pvalue.list <- stats::setNames(rep(NA_real_, length(observed_scores)),
                               names(observed_scores))
@@ -2921,8 +2594,7 @@ utils::globalVariables(c(
           new.permut.list$scores <- cbind(new.permut.list$scores,
                                           new.perm$scores)
         } else {
-          # Streaming PERT stores exceedance counts rather than the full
-          # permutation matrix; append by addition, not cbind().
+          # Accumulate exceedance counts in streaming mode.
           new.permut.list$scores <- new.permut.list$scores + new.perm$scores
         }
         new.permut.list$valid_permutation <- c(
@@ -2966,30 +2638,27 @@ utils::globalVariables(c(
         call. = FALSE
       )
     }
-    # Record final (rather than initial) GPD diagnostics after any added
-    # permutation batches have completed.
+    # Record GPD diagnostics across all permutation batches.
     settings$gpd_fallback_count <- sum(!is.na(gpd_fallback_reasons))
     settings$gpd_fallback_reasons <- table(gpd_fallback_reasons, useNA = "no")
     settings$gpd_used_count <- if (isTRUE(use_gpd)) sum(gpd_used_features) else 0L
     settings$gpd_used_rate <- if (isTRUE(use_gpd) && length(gpd_used_features))
       mean(gpd_used_features) else 0
-    inform("Adjusting permutation P-values.")
+    inform(paste(date(), "", sep=" -- Pvalue adjusting "), '\n')
     FDR.list <- stats::p.adjust(pvalue.list, method = "BH", n = ncol(mat))
     res.df$p_value <- pvalue.list
     res.df$p_adjust <- FDR.list
     names(res.df$frequency) <- NULL
     rownames(res.df) <- NULL
     res.df <- res.df[order(res.df$frequency, decreasing = TRUE), ]
-    inform("Permutation inference complete.")
+    inform(paste(date(), "", sep=" -- Done"), '\n')
 
   } else {  # CEP/PST primary selection; optional empirical permutation is a separate calibration layer.
-    inform("Applying the selection rule.")
+    inform(paste(date(), "", sep=" -- Applying CEP/PST primary selection rule "), '\n')
 
     if (selection_method=="CEP"){
       inform("Detecting CEP elbows using VSOLassoBag-compatible operator...", '\n')
-      # Detect elbows on the active score using the single VSOLassoBag-compatible
-      # CEP operator. The final CEP panel is determined here, not left to downstream
-      # benchmark code to infer from a set of elbow markers.
+      # Detect CEP elbows from the active selection scores.
       res.df <- .omicsbag_kneedle(
         res = res.df, sensitivity = kneedle_sensitivity,
         kneedle_auto_relax = kneedle_auto_relax,
@@ -3053,10 +2722,10 @@ utils::globalVariables(c(
           x<-seq_len(nrow(res.df))
           markPoints<-which(res.df$elbow_point=="*")
           gg_cep <- ggplot2::ggplot(res.df) +
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",linewidth=0.5)+
-                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",linewidth=0.5)+
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",linewidth=0.4)+
-                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",linewidth=0.3) +
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",size=0.5)+
+                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",size=0.5)+
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",size=0.4)+
+                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",size=0.3) +
                   ggplot2::theme_bw() +
                   ggplot2::theme(axis.text.x  = ggplot2::element_text(angle=45, vjust = 0.9, hjust = 1)) +
                   ggplot2::xlab(if (use_oob_label) {
@@ -3105,6 +2774,7 @@ utils::globalVariables(c(
         )
         pvalue.list <- se$pvalue
         pin <- se$pi
+        frequency_pst_pi <- se$pi
         FDR.list <- stats::p.adjust(pvalue.list, method = "BH", n = ncol(mat))
         res.df$pst_p_value <- pvalue.list
         res.df$pst_p_adjust <- FDR.list
@@ -3113,11 +2783,7 @@ utils::globalVariables(c(
       }
       if (plot != "none") {
         gg_pst <- ggplot2::ggplot(res.df) +
-                ggplot2::geom_histogram(ggplot2::aes(x = score), bins = 30,
-                                        fill = "#ff9999", color = "#cc0000") +
-                ggplot2::annotate("text", x = max(res.df$score) * 0.8,
-                                  y = nrow(res.df) * 0.1,
-                                  label = paste0("Average selection ratio: ", round(pin, 4))) +
+                ggplot2::geom_histogram(ggplot2::aes(x=score),fill="#ff9999",color="#cc0000")  + ggplot2::geom_text(ggplot2::aes(x=max(score)*0.8,y=nrow(res.df)*0.1,label=paste0("average selection ratio=\n",round(pin,digits=4)))) +
                 ggplot2::theme_bw() +
                 ggplot2::theme(axis.text.x  = ggplot2::element_text(angle=45, vjust = 0.9, hjust = 1)) +
                 ggplot2::xlab(if (use_oob_label) {
@@ -3134,7 +2800,7 @@ utils::globalVariables(c(
       res.df<-res.df[order(res.df$score,decreasing=TRUE),]
     }
 
-    inform("Panel selection complete.")
+    inform(paste(date(), "", sep=" -- Done"), '\n')
   }
 
 
@@ -3219,10 +2885,7 @@ utils::globalVariables(c(
 }
 
 
-# Build a frequency-view result from an OOB run without refitting bootstrap learners.
-# This is the core of aggregation="both": one OOB-capable ensemble fit records
-# both ordinary selection counts and OOB-weighted scores, and the same cutoff
-# semantics are then applied independently to each score vector.
+# Apply Frequency cutoffs to the counts from a shared bootstrap ensemble.
 .omicsbag_frequency_view_from_oob <- function(
     fit, selection_method_requested = c("CEP", "PST"),
     cep_elbow = c("middle", "first", "last"), p_value_cutoff = 0.05) {
@@ -3255,6 +2918,7 @@ utils::globalVariables(c(
   cep_status <- if (requested == "CEP") "pending" else "not_applicable"
   selection <- NULL
   cep_sensitivity_used <- NA_real_
+  cep_failure_reason <- NULL
 
   apply_frequency_pst <- function(x) {
     if (!nrow(x)) {
@@ -3292,6 +2956,10 @@ utils::globalVariables(c(
     cep_sensitivity_used <- suppressWarnings(as.numeric(
       attr(result, "kneedle_sensitivity_used")
     )[1L])
+    cep_failure_reason <- attr(result, "kneedle_failure_reason")
+    if (is.null(cep_failure_reason) || !length(cep_failure_reason)) {
+      cep_failure_reason <- NA_character_
+    }
     cep_sel <- .omicsbag_cep_selection(result, elbow_rule = cep_elbow)
     if (!length(cep_sel$elbow_positions)) {
       fallback_used <- TRUE
@@ -3310,8 +2978,8 @@ utils::globalVariables(c(
       selection <- list(
         method = "PST", requested_method = "CEP", effective_method = "PST",
         selected_features = selected, panel_size = as.integer(length(selected)),
-        status = "CEP_no_elbow_PST_fallback", fallback_used = TRUE,
-        fallback_reason = fallback_reason
+        status = "CEP_no_elbow_PST_fallback", failure_reason = cep_failure_reason,
+        fallback_used = TRUE, fallback_reason = fallback_reason
       )
     } else {
       cep_status <- "elbow_detected"
@@ -3323,12 +2991,13 @@ utils::globalVariables(c(
         chosen_elbow_position = as.integer(cep_sel$chosen_position),
         score_cutoff = as.numeric(cep_sel$score_cutoff),
         selected_features = selected, panel_size = as.integer(length(selected)),
-        status = cep_status, fallback_used = FALSE
+        status = cep_status, failure_reason = cep_failure_reason, fallback_used = FALSE
       )
     }
   } else if (requested == "CEP") {
     fallback_used <- TRUE
     fallback_reason <- "CEP_no_elbow_empty_score_curve"
+    cep_failure_reason <- "no_nonzero_selection_scores"
     effective <- "PST"
     cep_status <- "no_elbow_pst_fallback"
     warning(
@@ -3340,8 +3009,8 @@ utils::globalVariables(c(
     selection <- list(
       method = "PST", requested_method = "CEP", effective_method = "PST",
       selected_features = character(), panel_size = 0L,
-      status = "CEP_no_elbow_PST_fallback", fallback_used = TRUE,
-      fallback_reason = fallback_reason
+      status = "CEP_no_elbow_PST_fallback", failure_reason = cep_failure_reason,
+      fallback_used = TRUE, fallback_reason = fallback_reason
     )
   } else {
     pst <- apply_frequency_pst(result)
@@ -3408,13 +3077,37 @@ utils::globalVariables(c(
   } else {
     "not_applicable"
   }
+  out$settings$pst_calibration <- if (effective == "PST") "binomial_selection_count" else NULL
+  out$settings$pst_pi <- if (effective == "PST") pst$pi else NULL
+  out$settings$pst_bootstrap_replicates <- if (effective == "PST") valid_fit_count else NULL
+  out$settings$pst_exchangeability_status <- if (effective == "PST") {
+    if (isTRUE(fit$settings$nonuniform_feature_prior)) {
+      "likely_violated_by_nonuniform_feature_preference"
+    } else {
+      "shared_null_selection_probability_assumed_not_verified"
+    }
+  } else "not_applicable"
+  # OOB diagnostics remain available in the OOB fit and shared bootstrap summary.
+  out$settings$oob_valid_rate <- NA_real_
+  out$settings$oob_reliability_warning <- FALSE
+  out$settings$model_size_oob_weight_spearman <- NA_real_
+  out$settings$model_size_oob_weight_pearson <- NA_real_
+  out$settings$performance_status <- if (identical(
+    fit$settings$performance_status,
+    "exploratory_supervised_filter_not_nested_within_inner_cv"
+  )) {
+    fit$settings$performance_status
+  } else "no_known_internal_performance_warning"
+  out$status$performance <- out$settings$performance_status
   out$settings$cep_panel_size <- if (requested == "CEP" && !fallback_used) {
     as.integer(length(selection$selected_features))
   } else {
     NULL
   }
   out$settings$cep_status <- cep_status
-  out$settings$cep_failure_reason <- if (fallback_used) fallback_reason else NULL
+  out$settings$cep_failure_reason <- if (requested == "CEP") {
+    if (fallback_used) fallback_reason else cep_failure_reason
+  } else NULL
   out$settings$cep_elbow_positions <- if (requested == "CEP" &&
                                            !fallback_used) {
     as.integer(selection$all_elbow_positions)
@@ -3447,7 +3140,6 @@ utils::globalVariables(c(
   out$settings$cutoff_fallback_used <- fallback_used
   out$settings$cutoff_fallback_method <- if (fallback_used) "PST" else NULL
   out$settings$cutoff_fallback_reason <- fallback_reason
-  out$settings$cep_status <- cep_status
   out$status$inference <- if (effective == "PST") {
     "exploratory_not_formally_calibrated"
   } else {
@@ -3493,13 +3185,323 @@ print.omicsbag_both_fit <- function(x, ...) {
 
 #' One-step main function of OmicsBag framework
 #'
-#' Public bootstrap feature-selection interface for single- and multi-omics
-#' data. Its arguments are kept synchronized with the internal implementation.
+#' A one-step bootstrap feature-selection framework. Model fitting is delegated
+#' to a lightweight learner adapter; \code{glmnet} is the reference learner,
+#' while alternative machine-learning algorithms can implement the same fit,
+#' predict, selected-feature, importance, and capability contract. Several
+#' cutoff methods (exploratory PST, CEP, and empirical PERT) are available for
+#' the observed bootstrap selection score.
 #'
-#' @param data A SummarizedExperiment containing features in rows and samples
-#'   in columns.
+#' @param data A \code{SummarizedExperiment} with features in rows, samples in
+#'   columns, and outcome columns in \code{colData(data)}. OmicsBag uses the
+#'   first assay and converts it with \code{as.matrix()} before fitting; for
+#'   multi-assay objects, place the intended assay first. Delayed or sparse
+#'   assays may therefore be materialized as dense matrices in memory.
 #' @param outcome Outcome column name(s) in \code{colData(data)}.
-#' @return An OmicsBag fit object containing bootstrap results and diagnostics.
+#' @param positive_class Class label to encode as 1 for binomial outcomes.
+#'   Supplying this is strongly recommended whenever the class labels have
+#'   clinical meaning. If NULL, numeric 0/1 keeps 1 as the positive class;
+#'   other two-class outcomes require an explicit \code{positive_class} so
+#'   clinically meaningful class direction is never guessed.
+#' @param bootstrap_replicates Number of bootstrap replicates. The default is
+#'   1000; smaller values reduce runtime but may produce less stable selection.
+#' @param bootstrap_replace Logical; sample with replacement in each bootstrap replicate.
+#' @param bootstrap_sample_ratio Positive bootstrap sample-size ratio relative to the input sample count; default 1.
+#' @param learner \code{"glmnet"} (default) uses \code{omicsbag_glmnet()}; otherwise an
+#'   object created by \code{omicsbag_learner()}. The current reference learner
+#'   is glmnet. Alternative learners must explicitly declare supported outcome
+#'   families and optional capabilities such as feature-prior penalties and OOB
+#'   performance scoring.
+#' @param family Character specifying the outcome format. `binomial` and
+#'   `multinomial` require one outcome column and exactly two, or at least
+#'   three, observed classes, respectively. `gaussian` and `poisson` require
+#'   one numeric outcome column; Poisson values should be non-negative integer
+#'   counts. `mgaussian` requires at least two numeric outcome columns. `cox`
+#'   requires exactly two columns in `time, status` order; event coding is
+#'   controlled by `cox_event`.
+#' @param cox_event The original value in the Cox status column that denotes an
+#'   observed event and is encoded as 1. The default is `1`; set
+#'   `cox_event = 2` for data using the common 1=censored, 2=event convention.
+#'   The selected event label and the complete mapping are stored in
+#'   `outcome_mapping`.
+#' @param final_prior_bounds Two finite positive values \code{c(lower, upper)}
+#'   defining the allowed final biological-prior range. The default is
+#'   \code{c(0.5, 2)} and applies consistently to generated, direct, and
+#'   combined priors.
+#' @param min_bootstrap_fit_rate Minimum fraction of valid bootstrap model fits
+#'   required for the observed bagging run and for each permutation-calibration
+#'   run. Default 0.5.
+#' @param min_valid_permutation_rate Minimum fraction of valid outcome-permutation replicates required for empirical inference.
+#' @param covariates optional clinical covariate data for Cox
+#'   models. Covariates are unpenalized adjustment variables and are not part
+#'   of the OmicsBag feature vote or feature-selection counts; they must have
+#'   one row per sample and are only valid when `family == "cox"`.
+#'   Character and factor columns are dummy encoded; meaningful row names are
+#'   aligned to the `SummarizedExperiment` sample names. Automatically generated
+#'   data-frame row names are interpreted positionally; explicit row names,
+#'   including numeric-looking IDs such as `"1"`, are matched by sample name.
+#' @param permutation logical; for CEP/PST, add full outcome-permutation calibration. PERT already performs permutation internally.
+#' @param keep_permutation_scores logical; retain valid feature-by-permutation score matrices.
+#' @param selection_method Cutoff/inference method: \code{"CEP"}, \code{"PST"}, or \code{"PERT"}. CEP is the default; PST is
+#'   exploratory and PERT performs empirical outcome permutation.
+#' @param cep_elbow Which detected CEP elbow defines the final panel: \code{"middle"}
+#'   (default), \code{"first"}, or \code{"last"}. The chosen elbow and
+#'   resulting score cutoff are stored in the returned fit object.
+#' @param kneedle_sensitivity numeric, an important parameter that determines how aggressive the elbow points on the curve to be called, smaller means more aggressive and may find more elbow points. Default `kneedle_sensitivity`=10 seems fine, but feel free to try other values. The selection of `kneedle_sensitivity` should be based on the shape of observed frequency curve. It is suggested to try larger sensitivity values first.
+#' @param kneedle_auto_relax if TRUE, will reduce `kneedle_sensitivity` in case no elbow point is found with the set `kneedle_sensitivity`; only valid when `selection_method = "CEP"`.
+#' @param kneedle_relax_factor a numeric value range in (0,1), which `kneedle_sensitivity` is multiplied by to reduce itself; only valid when `kneedle_auto_relax` set to TRUE.
+#' @param kneedle_min_sensitivity a numeric value determines the minimal value that `kneedle_sensitivity` will be relaxed to; only valid when `kneedle_auto_relax` set to TRUE.
+#' @param use_gpd whether to fit Generalized Pareto Distribution to the permutation results to accelerate the process. Only valid when `selection_method = "PERT"`.
+#' @param gpd_method GPD fitting method. The default `"mle"` uses POT maximum
+#'   likelihood; `"bounded_ad"` uses a bounded-tail Anderson--Darling fit with
+#'   deterministic Brent optimization (only valid in PERT mode).
+#' @param permutation_replicates Target number of valid outcome permutations for empirical calibration or PERT.
+#' @param gpd_min_exceedances Minimum positive threshold exceedances required
+#'   before GPD tail fitting; smaller tails use the empirical P-value.
+#' @param gpd_bootstrap_replicates Number of parametric-bootstrap replicates used to
+#'   calibrate the GPD Anderson--Darling goodness-of-fit test.
+#' @param max_permutation_replicates Maximum number of attempted outcome permutations used to reach the target valid count and validity-rate requirement.
+#' @param permutation_batch_size PERT-only positive integer number of additional
+#'   outcome permutations attempted per adaptive extension batch. It is not used
+#'   by the optional CEP/PST empirical permutation calibration.
+#' @param cores Positive integer number of worker processes. \code{cores=1}
+#'   runs serially; values above one use fork-based parallelism where supported.
+#'   Values above two are reduced to two to comply with CRAN policy. Windows
+#'   falls back to one core.
+#' @param seed Optional integer seed controlling bootstrap index generation and
+#'   the main reproducibility path. If NULL, the caller's RNG state is used.
+#' @param verbose Logical. Show fitting stages and progress bars for bootstrap fits and permutations (default TRUE). Parallel bootstrap bars show progress per worker. Set FALSE to silence progress messages.
+#' @param cv_group optional vector of group identifiers, one per sample. When
+#'   supplied, all samples from the same group are assigned to the same CV
+#'   fold; classification and survival folds remain approximately stratified.
+#' @param foldid Optional positive integer CV-fold label for each original
+#'   sample.  When supplied, its labels are reused for global tuning and mapped
+#'   to each bootstrap bag; OmicsBag does not generate replacement folds.
+#' @param nfolds Integer > 2 used when the learner declares
+#'   \code{internal_cv=TRUE}. The reference glmnet learner uses these folds for
+#'   \code{cv.glmnet}; learners with \code{internal_cv=FALSE} receive no fold ID.
+#' @param plot Plot scope: \code{"none"} (default) disables plots,
+#'   \code{"selected"} plots the non-zero/returned feature panel, and
+#'   \code{"all"} appends zero-score candidate features to the final
+#'   frequency plot. Plotting requires the optional \pkg{ggplot2} package.
+#' @param plot_file Optional full path for the final frequency PDF. When NULL,
+#'   plots are printed to the active graphics device. When supplied, CEP/PST
+#'   auxiliary PDFs are saved in the same directory.
+#' @param filter_method the filter method applied to input matrix; default is
+#'   `none` (no outcome-dependent pre-filter). Specific supported methods are
+#'   "pearson", "spearman", "kendall" from \code{\link{cor.test}}, and
+#'   "cox" from \code{\link[survival]{coxph}}. For Cox outcomes, only
+#'   `filter_method = "cox"` is allowed; correlation filtering would discard
+#'   censored observations. Correlation and Cox reports rank features by
+#'   adjusted P-value ascending, then absolute effect size descending; invalid
+#'   P-values are excluded from ranking and cutoffs.
+#' @param filter_threshold_method the method determines the threshold of importance in filters. Supported methods are "fdr" and "rank". Default is "rank"; rank mode retains a proportion of the original input features.
+#' @param filter_fdr_cutoff if `filter_threshold_method` is "fdr", use `filter_fdr_cutoff` as the (adjusted) cut-off p-value. Default is 0.05.
+#' @param filter_rank_fraction if `filter_threshold_method` is "rank", retain the corresponding proportion of the original input features, rounded up with `ceiling()`. Default is 0.05.
+#' @param filter_min_features minimum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is -Inf (not applied).
+#' @param filter_max_features maximum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is Inf (not applied).
+#' @param filter_cox_ties Cox tie handling for the optional Cox pre-filter; one of \code{"efron"} or \code{"breslow"}.
+#' @param aggregation character, feature-score aggregation: "frequency" for
+#'   equal bootstrap voting, "oob" for OOB-performance-weighted voting, or
+#'   "both" to return both branches from one shared OOB-capable bootstrap
+#'   ensemble. If all OOB weights are zero, the requested OOB branch falls back
+#'   to Frequency aggregation with a warning and records the reason in
+#'   \code{settings}; for \code{aggregation = "both"}, the usable result is
+#'   in \code{fit$frequency} and \code{fit$oob} is \code{NULL}.
+#' @param oob_weight_strategy character, transformation applied to raw OOB
+#'   performance scores when \code{aggregation = "oob"} or \code{"both"}.
+#'   The reference/default \code{"raw"} keeps the original non-negative OOB
+#'   scores; \code{"rank"} uses ranks of positive OOB scores and
+#'   \code{"shrink"} shrinks OOB weights toward equal voting. Invalid bags
+#'   retain zero weight.
+#' @param oob_score_metric character, OOB predictive-skill metric used for
+#'   binomial outcomes. \code{"auc"} uses skill above chance and
+#'   \code{"brier"} uses Brier skill relative to the in-bag prevalence null
+#'   model. Other families use their family-specific predictive skills.
+#' @param oob_multiclass_metric character, OOB score used for multinomial
+#'   outcomes. \code{"logloss"} (default) compares multiclass log loss with
+#'   an in-bag class-prevalence null model; \code{"brier"} uses the
+#'   multiclass Brier score and \code{"accuracy"} uses accuracy above the
+#'   majority-class baseline.
+#' @param oob_gamma numeric tuning parameter for \code{"shrink"}. Values near
+#'   0 approximate equal valid-bag voting; values near 1 give more influence to
+#'   OOB performance. The conservative default is 0.25 because predictive OOB
+#'   quality need not identify the exact causal feature inside a correlated block.
+#' @param oob_weight_bounds Two positive bounds applied to transformed OOB bag
+#'   weights under \code{oob_weight_strategy="shrink"}. The conservative
+#'   default \code{c(0.75, 1.25)} prevents a few high-scoring bags from
+#'   dominating feature votes while retaining quality information.
+#' @param oob_min_class integer, minimum number of positive and negative OOB
+#'   samples required before a binomial or multinomial bag receives a performance score.
+#' @param oob_min_event integer, minimum number of observed events required
+#'   before a Cox OOB bag receives a C-index score. Default is 5.
+#' @param runtime_check character, action for large permutation
+#'   workloads. \code{"warn"} (default) reports an approximate workload and
+#'   \code{"none"} suppresses the workload message.
+#' @param gpd_warning_mode character, warning behavior for PERT/GPD
+#'   tail fitting. \code{"summary"} (default) aggregates fallback warnings
+#'   across features, \code{"individual"} emits one warning per fallback,
+#'   and \code{"none"} suppresses fallback warnings while retaining diagnostics.
+#' @param prior_features Optional character vector of user-prioritized feature or gene
+#'   identifiers. Each entry receives the uniform soft boost specified by
+#'   \code{prior_feature_weight}; all other model features remain neutral at one.
+#'   Entries first match exact feature names and then exact suffixes after the last
+#'   \code{"::"}, so a gene such as \code{"TP53"} can match integrated
+#'   features such as \code{"RNA::TP53"} and \code{"PROT::TP53"}. All
+#'   supplied entries must map to at least one model feature. Cannot be combined
+#'   with \code{prior_weights} or a network prior (\code{network_prior="auto"}, \code{"custom"}, or \code{"manual"}).
+#' @param prior_feature_weight One finite number in [1, 2], default 1.25. Uniform
+#'   prior support assigned to features matched by \code{prior_features}. The
+#'   value is bounded again by \code{final_prior_bounds}.
+#' @param prior_weights Optional named or full-length numeric vector of explicit
+#'   per-feature strictly positive prior weights for advanced users. Higher values
+#'   are converted to smaller feature penalty factors. Cannot be combined with
+#'   \code{prior_features} or a network prior (\code{network_prior="auto"}, \code{"custom"}, or \code{"manual"}).
+#' @param omics_groups Character/factor vector or NULL (default). Optional
+#'   omics block assignment for each eligible candidate feature, such as
+#'   \code{"RNA"}, \code{"METH"}, or \code{"PROT"}. It is required when
+#'   \code{size_prior="stabilized"} or \code{size_prior="custom"}, and is
+#'   also used to split an integrated matrix into assay-specific blocks when a
+#'   network prior is active. May be
+#'   named by feature; if named, it is aligned to the assay feature names.
+#' @param size_prior Omics-block weighting mode: \code{"none"} (default),
+#'   \code{"stabilized"}, or \code{"custom"}. \code{"stabilized"} computes
+#'   weights from the actual eligible candidate-feature counts; \code{"custom"}
+#'   uses the user-supplied \code{omics_weights}. The three modes are mutually
+#'   exclusive.
+#' @param size_gamma Stabilized size-correction strength in [0,1], default
+#'   \code{0.25}. Used only when \code{size_prior="stabilized"}. For block
+#'   \eqn{g}, with \eqn{p_g} eligible features,
+#'   \deqn{r_g=p_g^{-1/2}/mean_h(p_h^{-1/2}),}
+#'   \deqn{w_g=1+size_gamma(r_g-1).}
+#'   The default is deliberately conservative.
+#' @param omics_weights Named numeric vector used only when
+#'   \code{size_prior="custom"}. Supply exactly one finite strictly positive
+#'   value for each group in \code{omics_groups}. Values are normalized to
+#'   block mean one before expansion to feature-level prior weights, preserving
+#'   their relative ratios.
+#' @param network_prior \code{"none"} (default), \code{"auto"}, \code{"custom"}, or \code{"manual"}. Automatic
+#'   network prior uses fixed assay-aware defaults and published source-specific
+#'   evidence scores before a common bounded rank-to-prior transform. Defaults:
+#'   RNA = STRING + Reactome; protein/RPPA = STRING + SIGNOR + Reactome;
+#'   phosphoprotein = SIGNOR + STRING; miRNA requires a user-supplied TargetScan
+#'   snapshot in manual mode; methylation = STRING + Reactome only with
+#'   feature-to-gene mapping; CNV/mutation = STRING + Reactome; metabolomics = none. Disease-specific Hetionet
+#'   DWPC is opt-in only when \code{hetionet_disease_id} is supplied. It is
+#'   mutually exclusive with \code{prior_features} and \code{prior_weights},
+#'   but may be combined with \code{size_prior="stabilized"} or
+#'   \code{size_prior="custom"}.
+#' @param omics_type Optional omics-type specification used by network-prior
+#'   source selection and validation.
+#' @param network_snapshots Optional local snapshot configuration for built-in
+#'   network-prior sources. NULL discovers packaged human snapshots when they
+#'   are present; explicit named directories override only those sources. This
+#'   allows manual mode to combine packaged sources with a local snapshot.
+#' @param network_sources Manual network source selection. Used only when
+#'   \code{network_prior="manual"}; omitted source paths can still be
+#'   discovered from \code{OmicsBagNetworkData}.
+#' @param network_source_weights Named manual source weights, required when
+#'   \code{network_prior="manual"}; values are normalized within each block.
+#' @param feature_mapping Optional standardized mapping data.frame or TSV/TXT/CSV/JSON/JSONL path
+#'   with columns feature_id, omics_type, target_id and optional target_id_type. Explicit target_id_type is recommended for user-supplied mappings.
+#'   Built-in human annotation is used for features not explicitly supplied.
+#' @param annotation_bundle Optional OmicsBag annotation-bundle directory or a
+#'   loaded object from \code{load_annotation_bundle()}. NULL uses the bundled
+#'   human annotation.
+#' @param custom_sources Optional named list of user prior sources created by
+#'   \code{omicsbag_custom_source()}. Use \code{network_prior="custom"} for
+#'   automatic evidence-class combination, or \code{"manual"} for explicit weights.
+#' @param hetionet_disease_id Optional exact Hetionet Disease node ID. Hetionet
+#'   is skipped unless this is supplied; when supplied, DWPC scoring is used.
+#' @param network_options Optional named source-specific option list.
+#' @param network_min_coverage Minimum feature coverage required for a network
+#'   source to be retained. Default 0.05.
+#' @param network_strength Non-negative strength used to convert network evidence
+#'   to bounded feature-prior weights. Default 0.25.
+#' @param network_source_error_action Source failure policy: \code{"warn_exclude"}
+#'   (default) or \code{"error"}.
+#' @param keep_bootstrap_indices logical; retain bootstrap sample indices in
+#'   the returned object. Default FALSE; set TRUE for auditability or outcome
+#'   permutation reuse.
+#' @param bootstrap_indices Optional list of bootstrap sample-index vectors.
+#'   It must have one vector per replicate, each with the effective in-bag
+#'   sample size and values in the original sample range.  This enables paired
+#'   comparisons without changing the bootstrap draw.
+#' @param keep_bootstrap_models Logical; retain native fitted learner objects
+#'   in \code{bootstrap$models}. Defaults to FALSE to limit memory use and is
+#'   independent of \code{keep_bootstrap_diagnostics}.
+#' @param keep_bootstrap_diagnostics logical; retain per-bootstrap selection
+#'   lists in the returned object. Default FALSE; \code{bootstrap$summary} is
+#'   always retained.
+#' @param include_zero_features logical; include candidate features with zero
+#'   observed selections in the public result table. Default FALSE preserves
+#'   the compact result; TRUE returns the complete candidate universe for
+#'   auditing and downstream calibration.
+#'
+#' @return An object of class \code{omicsbag_fit}. The top-level fields are:
+#'   \code{results}, the per-feature result table; \code{scores}, containing
+#'   feature-level frequency/weighted scores; \code{bootstrap}, containing the
+#'   always-retained per-bootstrap summary plus optional diagnostics, models,
+#'   indices, and fold assignments; \code{tuning}, containing
+#'   learner-tuning diagnostics; \code{inference}, containing optional
+#'   retained permutation scores; \code{status}, containing explicit performance
+#'   and inference interpretation flags; \code{penalty_factor}; optional
+#'   \code{network_prior} diagnostics; and \code{settings}. Within
+#'   \code{results}, \code{frequency}, \code{score}, and \code{score_type}
+#'   distinguish ordinary frequency from OOB-weighted selection scores. Named
+#'   raw and weighted score vectors are available once under \code{scores}.
+#'   For \code{aggregation = "both"}, an \code{omicsbag_both_fit} contains
+#'   Frequency and OOB fits, shared bootstrap information, and settings.
+#'   Each branch reports its own cutoff diagnostics; shared bootstrap summaries
+#'   retain the OOB information.
+#'
+#' @seealso \code{\link{omicsbag_learner}}, \code{\link{omicsbag_glmnet}},
+#'   \code{\link{integrate_omics_data}}, \code{\link{network_preflight}},
+#'   \code{\link[glmnet]{glmnet}}, and \code{\link[glmnet]{cv.glmnet}}.
+#'
+#'
+#' @examples
+#' data("ExpressionData")
+#' set.seed(19084)
+#'
+#' # binomial
+#' OmicsBag(ExpressionData, "label", bootstrap_replicates=1, family="binomial",
+#'             selection_method="PST", plot = "none")
+#'
+#' \dontrun{
+#' # gaussian
+#' OmicsBag(ExpressionData, "y", bootstrap_replicates=2, family="gaussian",
+#'             selection_method="PST", plot = "none")
+#' OmicsBag(ExpressionData, "y", bootstrap_replicates=2, family="gaussian",
+#'             selection_method="CEP", plot = "none")
+#'
+#'
+#' # cox
+#' OmicsBag(ExpressionData, c("time","status"), bootstrap_replicates=2,
+#'             family="cox", selection_method="PST", plot = "none")
+#' OmicsBag(ExpressionData, c("time","status"), bootstrap_replicates=2, family="cox",
+#'             selection_method="CEP", plot = "none")
+#'
+#'
+#'
+#' # mgaussian
+#' OmicsBag(ExpressionData, c("multi.label.D_1","multi.label.D_2"), bootstrap_replicates=2,
+#'             family="mgaussian", selection_method="PST", plot = "none")
+#' OmicsBag(ExpressionData, c("multi.label.D_1","multi.label.D_2"), bootstrap_replicates=2,
+#'             family="mgaussian", selection_method="CEP", plot = "none")
+#'
+#' # poisson
+#' OmicsBag(ExpressionData, "pois", bootstrap_replicates=10, family="poisson",
+#'             selection_method="PST", plot = "none")
+#' OmicsBag(ExpressionData, "pois", bootstrap_replicates=2, family="poisson",
+#'             selection_method="CEP", plot = "none")
+#'
+#' # Fork-based parallel processing is enabled by cores > 1 on supported
+#' # platforms. Windows automatically falls back to one core.
+#' OmicsBag(ExpressionData, "label", bootstrap_replicates=1000, family="binomial",
+#'             selection_method="PST", plot = "none", cores=2)
+#' }
+#'
 #' @export
 OmicsBag <- function(data, outcome,
                         family=c("gaussian","binomial","poisson","multinomial","cox","mgaussian"),
@@ -3560,8 +3562,7 @@ OmicsBag <- function(data, outcome,
                         network_min_coverage=0.05,
                         network_strength=0.25,
                         network_source_error_action=c("warn_exclude", "error")
-)
- {
+) {
   caller_env <- parent.frame()
   aggregation <- match.arg(aggregation, c("frequency", "oob", "both"))
   size_prior_resolved <- .omicsbag_resolve_size_prior(
@@ -3577,10 +3578,7 @@ OmicsBag <- function(data, outcome,
 
   call <- match.call(expand.dots = FALSE)
   call[[1L]] <- quote(.OmicsBag_single)
-  # Evaluate the internal implementation in an environment that preserves
-  # caller-supplied symbols while explicitly providing the non-exported
-  # helper. eval.parent() cannot resolve .OmicsBag_single from a package
-  # namespace when OmicsBag() is called from user code or a vignette.
+  # Resolve the internal function while preserving caller-supplied expressions.
   eval_single <- function(expr) {
     eval_env <- new.env(parent = caller_env)
     assign(".OmicsBag_single", .OmicsBag_single, envir = eval_env)
@@ -3609,8 +3607,7 @@ OmicsBag <- function(data, outcome,
     )
   }
 
-  # One OOB-capable bootstrap ensemble is sufficient: the worker records both
-  # ordinary selection counts and OOB-weighted scores from exactly the same bags.
+  # Fit one ensemble for both score vectors.
   call$aggregation <- "oob"
   call$oob_weight_strategy <- oob_weight_strategy
   oob_fit <- eval_single(call)

@@ -11,8 +11,7 @@
   pmin(pmax(x, 0), 1)
 }
 
-# Probability matrices need the same element-wise boundary guard while also
-# preserving the row-simplex contract required by multinomial learners.
+# Validate probability bounds and multinomial row sums.
 .clamp_probability_matrix <- function(x, name = "probability matrix") {
   x <- as.matrix(x)
   if (!length(x)) return(x)
@@ -56,11 +55,7 @@
          call. = FALSE)
   }
 
-  # q is a continuous OOB-weighted selection rate, whereas the original PST
-  # operates on integer bootstrap selection counts. Use an explicit half-up
-  # nearest-integer rule rather than R's ties-to-even round(), then clamp to
-  # the valid count range as a defensive guard. This is a discretization rule,
-  # not an additional statistical approximation beyond mapping q to C*.
+  # Convert weighted rates to half-up counts bounded by the number of valid fits.
   equivalent_count <- as.integer(
     pmin(
       bootstrap_replicates,
@@ -68,11 +63,7 @@
     )
   )
 
-  # Use the exact same binomial PST implementation as ordinary frequency PST.
-  # This is intentionally based on the rounded equivalent counts, so both the
-  # observed counts and the shared null probability pi are defined on the same
-  # actual-bootstrap count scale. Keeping one implementation prevents the
-  # frequency and OOB-weighted PST paths from drifting apart again.
+  # Estimate the common null probability from the rounded equivalent counts.
   pst <- .omicsbag_pst_estimation(
     res.df = data.frame(Frequency = equivalent_count),
     bootN = bootstrap_replicates,

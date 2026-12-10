@@ -155,9 +155,7 @@
   }
   if (length(y) != n) return(NULL)
 
-  # Respect the prediction matrix column order whenever class names are
-  # available.  This matters for custom learners that may return probability
-  # columns in an order such as c("2", "1", "3") rather than 1..K.
+  # Match outcome labels to prediction matrix columns by class name.
   y_chr <- as.character(y)
   index <- match(y_chr, class_names)
   if (anyNA(index)) return(NULL)
@@ -268,9 +266,7 @@
          call. = FALSE)
   }
 
-  # Predictions are standardized by the learner adapter before scoring. The
-  # family-specific scorer revalidates dimensions/probability constraints so
-  # direct internal calls cannot silently bypass the prediction contract.
+  # Validate family-specific prediction dimensions and probability bounds.
   tryCatch({
     if (family %in% c("binomial", "gaussian", "cox", "poisson")) {
       numeric_pred <- suppressWarnings(as.numeric(pred))
@@ -433,9 +429,7 @@
   if (!length(raw_weights)) return(raw_weights)
   raw_weights[!valid] <- 0
   transformed <- numeric(length(raw_weights))
-  # There is deliberately no equal-vote/frequency fallback. A zero vector
-  # signals that OOB aggregation is unavailable; OmicsBag() handles that
-  # condition by stopping the requested OOB run.
+  # Zero weights indicate unavailable OOB aggregation; OmicsBag handles the Frequency fallback.
   if (!any(valid)) return(transformed)
   valid_weights <- raw_weights[valid]
   if (sum(valid_weights) <= 0) return(transformed)
@@ -451,9 +445,7 @@
       stop("gamma must be one finite number in [0, 1]")
     }
     transformed[valid] <- (1 - gamma) + gamma * scaled
-    # Guard against a small number of apparently excellent OOB bags dominating
-    # the feature ranking. This is intentionally conservative because OOB
-    # predictive skill is not the same target as exact feature recovery.
+    # Bound weights to limit the influence of high-scoring bags.
     transformed[valid] <- pmin(pmax(transformed[valid], bounds[1L]), bounds[2L])
     positive_mean <- mean(transformed[valid])
     if (is.finite(positive_mean) && positive_mean > 0) {

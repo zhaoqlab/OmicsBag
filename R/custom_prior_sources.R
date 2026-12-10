@@ -1,11 +1,4 @@
-# Generic user-supplied biological prior sources.
-#
-# Storage format and evidence semantics are deliberately separated. OmicsBag
-# accepts tabular data frames or common serialized table formats, then requires
-# one of a small number of explicit evidence schemas. Native database files
-# with database-specific nested structures must first be exported to one of
-# these schemas; OmicsBag does not guess biological meaning from arbitrary JSON
-# or text layouts.
+# Custom prior sources: table ingestion and evidence-schema validation.
 
 .omicsbag_detect_table_format <- function(path, format = "auto") {
   allowed <- c("auto", "tsv", "txt", "tab", "tab2", "mitab", "csv", "json", "jsonl", "ndjson", "gmt")

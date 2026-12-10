@@ -2,7 +2,6 @@
 % Please edit documentation in R/OmicsBag.R
 \name{OmicsBag}
 \alias{OmicsBag}
-\alias{.OmicsBag_single}
 \title{One-step main function of OmicsBag framework}
 \usage{
 OmicsBag(
@@ -87,11 +86,11 @@ OmicsBag(
 )
 }
 \arguments{
-\item{data}{A SummarizedExperiment containing features in rows and samples
-in columns. OmicsBag uses the first assay and converts it with
-\code{as.matrix()} before fitting; for multi-assay objects, place the
-intended assay first. Delayed or sparse assays may therefore be materialized
-as dense matrices in memory.}
+\item{data}{A \code{SummarizedExperiment} with features in rows, samples in
+columns, and outcome columns in \code{colData(data)}. OmicsBag uses the
+first assay and converts it with \code{as.matrix()} before fitting; for
+multi-assay objects, place the intended assay first. Delayed or sparse
+assays may therefore be materialized as dense matrices in memory.}
 
 \item{outcome}{Outcome column name(s) in \code{colData(data)}.}
 
@@ -423,8 +422,10 @@ An object of class \code{omicsbag_fit}. The top-level fields are:
   \code{results}, \code{frequency}, \code{score}, and \code{score_type}
   distinguish ordinary frequency from OOB-weighted selection scores. Named
   raw and weighted score vectors are available once under \code{scores}.
-
-An OmicsBag fit object containing bootstrap results and diagnostics.
+  For \code{aggregation = "both"}, an \code{omicsbag_both_fit} contains
+  Frequency and OOB fits, shared bootstrap information, and settings.
+  Each branch reports its own cutoff diagnostics; shared bootstrap summaries
+  retain the OOB information.
 }
 \description{
 A one-step bootstrap feature-selection framework. Model fitting is delegated
@@ -433,9 +434,6 @@ while alternative machine-learning algorithms can implement the same fit,
 predict, selected-feature, importance, and capability contract. Several
 cutoff methods (exploratory PST, CEP, and empirical PERT) are available for
 the observed bootstrap selection score.
-
-Public bootstrap feature-selection interface for single- and multi-omics
-data. Its arguments are kept synchronized with the internal implementation.
 }
 \examples{
 data("ExpressionData")

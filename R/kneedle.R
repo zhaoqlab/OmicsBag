@@ -1,12 +1,6 @@
 ## Ref: https://doi.org/10.1109/ICDCSW.2011.20
 
-# Internal CEP helpers for OmicsBag.
-#
-# OmicsBag intentionally exposes one CEP definition only: the
-# VSOLassoBag-compatible adjacent-difference Kneedle operator. Frequency and
-# OOB aggregation feed different score vectors into this same operator.
-# Boundary guards are retained for flat/short/no-candidate curves; the normal
-# detected-elbow calculation follows the VSOLassoBag definition.
+# VSOLassoBag-compatible adjacent-difference CEP for Frequency and OOB scores.
 
 .omicsbag_kneedle_input <- function(res) {
   score_col <- if (is.data.frame(res) && "score" %in% names(res)) {
@@ -207,9 +201,7 @@
 # the boundary and is not selected.  Using score >= elbow_score is not
 # equivalent when ties occur and also incorrectly includes the elbow feature.
 #
-# The original VSOLassoBag code used floor(length(candidates) / 2) to index the
-# middle elbow, which is incorrect for odd counts and fails for a single elbow.
-# OmicsBag intentionally keeps the repaired middle rule ceiling(n / 2).
+# Select the middle elbow using ceiling(n / 2).
 .omicsbag_cep_selection <- function(
     res, elbow_rule = c("middle", "first", "last")) {
   elbow_rule <- match.arg(elbow_rule)

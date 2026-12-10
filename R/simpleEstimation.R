@@ -1,6 +1,4 @@
-# Internal PST calculation derived from the RRLASSO-style binomial tail.
-# Its implementation is deliberately private; users select PST through
-# OmicsBag(selection_method = "PST").
+# PST calculation using the RRLASSO-style binomial tail.
 .omicsbag_pst_estimation <- function(res.df, bootN, total_features) {
   bootN <- .validate_omicsbag_integer(bootN, "bootN")
   total_features <- .validate_omicsbag_integer(

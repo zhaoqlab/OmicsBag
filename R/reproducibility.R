@@ -1,6 +1,4 @@
-# Reproducibility and preflight helpers.  These are deliberately separate from
-# the model-fitting code: they report interface and data problems without
-# changing the statistical procedure used by OmicsBag.
+# Reproducibility and preflight diagnostics.
 
 .omicsbag_object_fingerprint <- function(x) {
   if (is.null(x)) return(NA_character_)

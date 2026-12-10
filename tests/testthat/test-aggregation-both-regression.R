@@ -40,6 +40,9 @@ testthat::test_that("both frequency branch matches standalone frequency metadata
                              both_frequency$settings$pst_definition)
   testthat::expect_identical(frequency$settings$selection_method_effective,
                              both_frequency$settings$selection_method_effective)
+  keys <- c("pst_calibration", "pst_pi", "pst_bootstrap_replicates",
+            "pst_exchangeability_status")
+  testthat::expect_equal(both_frequency$settings[keys], frequency$settings[keys])
 })
 
 testthat::test_that("empty OOB results retain weighted selection rate", {
@@ -157,4 +160,73 @@ testthat::test_that("both Frequency handles an all-zero score curve", {
   )
   testthat::expect_true(is.na(out$settings$kneedle_sensitivity_used))
   testthat::expect_equal(out$results$frequency, c(0L, 0L, 0L))
+})
+
+
+testthat::test_that("Frequency PST uses its own diagnostics in a shared fit", {
+  counts <- c(a = 10L, b = 2L, c = 0L)
+  fit <- structure(list(
+    scores = list(frequency = counts),
+    settings = list(
+      valid_fit_count = 10L, include_zero_features = TRUE,
+      nonuniform_feature_prior = TRUE,
+      pst_calibration = "half_up_equivalent_count_binomial",
+      pst_pi = 0.1, pst_bootstrap_replicates = 99L,
+      pst_exchangeability_status = "not_applicable",
+      oob_valid_rate = 0.2, oob_reliability_warning = TRUE,
+      model_size_oob_weight_spearman = 0.8,
+      model_size_oob_weight_pearson = 0.9,
+      performance_status = "caution_low_oob_reliability"
+    ),
+    status = list(performance = "caution_low_oob_reliability"),
+    bootstrap = list(summary = data.frame(oob_valid = c(TRUE, FALSE)))
+  ), class = c("omicsbag_fit", "list"))
+  out <- OmicsBag:::.omicsbag_frequency_view_from_oob(fit, "PST")
+  testthat::expect_equal(out$settings$pst_pi, 0.6)
+  testthat::expect_identical(out$settings$pst_calibration, "binomial_selection_count")
+  testthat::expect_identical(out$settings$pst_bootstrap_replicates, 10L)
+  testthat::expect_identical(out$settings$pst_exchangeability_status,
+    "likely_violated_by_nonuniform_feature_preference")
+  testthat::expect_identical(out$settings$oob_reliability_warning, FALSE)
+  testthat::expect_true(is.na(out$settings$oob_valid_rate))
+  testthat::expect_true(is.na(out$settings$model_size_oob_weight_spearman))
+  testthat::expect_true(is.na(out$settings$model_size_oob_weight_pearson))
+  testthat::expect_identical(out$status$performance, "no_known_internal_performance_warning")
+  testthat::expect_identical(out$bootstrap, fit$bootstrap)
+  testthat::expect_identical(fit$settings$pst_pi, 0.1)
+  testthat::expect_equal(out$results$pst_p_value,
+    stats::pbinom(c(10, 2, 0) - 1L, size = 10L, prob = 0.6, lower.tail = FALSE))
+  fit$settings$performance_status <- "exploratory_supervised_filter_not_nested_within_inner_cv"
+  filtered <- OmicsBag:::.omicsbag_frequency_view_from_oob(fit, "PST")
+  testthat::expect_identical(filtered$status$performance, fit$settings$performance_status)
+})
+
+testthat::test_that("empty Frequency CEP fallback replaces OOB PST diagnostics", {
+  fit <- structure(list(
+    scores = list(frequency = c(a = 0L, b = 0L)),
+    settings = list(valid_fit_count = 10L, pst_pi = 0.9,
+                    pst_calibration = "half_up_equivalent_count_binomial",
+                    nonuniform_feature_prior = FALSE)
+  ), class = c("omicsbag_fit", "list"))
+  out <- suppressWarnings(OmicsBag:::.omicsbag_frequency_view_from_oob(fit, "CEP"))
+  testthat::expect_identical(out$settings$selection_method_effective, "PST")
+  testthat::expect_equal(out$settings$pst_pi, 0)
+  testthat::expect_identical(out$settings$pst_calibration, "binomial_selection_count")
+  testthat::expect_identical(out$settings$pst_exchangeability_status,
+    "shared_null_selection_probability_assumed_not_verified")
+})
+
+testthat::test_that("aggregation both tolerates an empty frequency panel", {
+  fit <- list(
+    scores = list(frequency = stats::setNames(c(0, 0), c("A", "B"))),
+    settings = list(valid_fit_count = 5L, include_zero_features = FALSE,
+                    kneedle_sensitivity = 10, kneedle_auto_relax = TRUE,
+                    kneedle_relax_factor = 0.5,
+                    kneedle_min_sensitivity = 0.1)
+  )
+  class(fit) <- "omicsbag_fit"
+  out <- OmicsBag:::.omicsbag_frequency_view_from_oob(
+    fit, selection_method_requested = "PST"
+  )
+  testthat::expect_true(inherits(out, "omicsbag_fit"))
 })

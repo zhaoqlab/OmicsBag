@@ -1,7 +1,4 @@
-# Optional network-data package discovery.
-#
-# Network scoring stays in OmicsBag. Versioned public resources are supplied
-# by the optional OmicsBagNetworkData package, so the core package remains small.
+# Discovery of versioned resources in OmicsBagNetworkData.
 
 .omicsbag_network_data_root <- function() {
   if (!requireNamespace("OmicsBagNetworkData", quietly = TRUE)) return("")

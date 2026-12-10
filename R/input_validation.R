@@ -116,10 +116,7 @@
 .prepare_omicsbag_covariates <- function(covariates, sample_names, n,
                                         feature_names = NULL) {
   if (is.null(covariates)) return(NULL)
-  # A data.frame stores automatically generated row names in compact integer
-  # form (c(NA, -n)). Preserve that metadata before row.names() materializes
-  # them as "1", "2", ...; explicit numeric-looking patient IDs must still
-  # be aligned by sample name.
+  # Distinguish automatic row names from explicit numeric sample identifiers.
   covariate_row_metadata <- if (is.data.frame(covariates)) {
     attr(covariates, "row.names")
   } else if (!is.null(dim(covariates))) {

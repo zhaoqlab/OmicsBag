@@ -136,9 +136,7 @@
   foldid
 }
 
-# Validate, normalize and retain a user-supplied sample-level fold assignment.
-# Bootstrap fits duplicate observations, so OmicsBag later maps these labels to
-# each bootstrap bag rather than inventing a new random partition.
+# Normalize sample-level fold labels for reuse in bootstrap bags.
 .validate_omicsbag_foldid <- function(foldid, n, nfolds = NULL,
                                       name = "foldid") {
   if (is.null(foldid)) return(NULL)
@@ -160,9 +158,7 @@
   foldid
 }
 
-# A supplied fold assignment must keep every cv_group unit in one fold.
-# This check is intentionally separate from fold-label validation because
-# named cv_group values are aligned to the assay sample order by OmicsBag().
+# Verify that each aligned cv_group is contained in one fold.
 .validate_omicsbag_group_foldid <- function(cv_group, foldid) {
   if (is.null(cv_group) || is.null(foldid)) return(invisible(NULL))
   if (length(cv_group) != length(foldid) || anyNA(cv_group)) {

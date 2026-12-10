@@ -1,10 +1,5 @@
-# Assay-aware network-prior construction for OmicsBag.
-#
-# The auto layer is deliberately rule based and outcome independent. It
-# selects compatible knowledge sources by omics type, assigns equal weight to
-# distinct evidence classes, and divides each class weight equally among the
-# retained sources in that class.  Missing or low-coverage sources are removed
-# before weights are recomputed, so unavailable databases do not consume weight.
+# Outcome-independent network priors, weighted equally by evidence class
+# and then by eligible source within each class.
 
 .OMICS_NETWORK_SOURCE_ALIASES <- c(
   STRING = "STRING", KEGG = "KEGG", REACTOME = "Reactome",
@@ -49,8 +44,7 @@
 
 .omicsbag_network_profile <- function(omics_type) {
   omics_type <- .omicsbag_normalize_omics_type(omics_type)[1L]
-  # Public defaults deliberately omit Hetionet. Disease-specific Hetionet DWPC
-  # is appended only when hetionet_disease_id is explicitly supplied.
+  # Default profiles exclude disease-specific Hetionet scoring.
   profile <- switch(
     omics_type,
     RNA = data.frame(
@@ -1146,10 +1140,7 @@ build_omics_network_prior <- function(
           if (inherits(cached_result, "error") &&
               grepl("no matching targets", conditionMessage(cached_result),
                     fixed = TRUE)) {
-            # A bundled cache is an optimization, not a second scoring
-            # definition.  If an older or partial cache has no target for a
-            # block, score the same immutable snapshot through the raw
-            # adapter instead of excluding the source.
+            # Score the raw snapshot when cached targets do not match.
             raw_result <- score_targets(expanded_features, source_ids)
             raw_result <- .omicsbag_aggregate_mapped_source_result(
               raw_result, expansion, block_features, strength, lower, upper

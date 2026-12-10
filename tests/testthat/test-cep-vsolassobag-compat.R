@@ -1,4 +1,4 @@
-test_that("original CEP matches VSOLassoBag adjacent-difference Kneedle on a reference curve", {
+test_that("CEP matches VSOLassoBag adjacent-difference Kneedle on a reference curve", {
   freq <- c(100, 98, 95, 85, 85, 69, 68, 65, 64, 60,
             57, 50, 44, 39, 39, 37, 37, 35, 14, 7)
   ref <- data.frame(feature = paste0("f", seq_along(freq)), frequency = freq)
@@ -22,7 +22,7 @@ test_that("CEP panel excludes the elbow feature and score ties after the elbow",
   expect_equal(sel$selected_features, c("f1", "f2"))
 })
 
-test_that("repaired middle-elbow rule is stable for one, odd, and even counts", {
+test_that("middle-elbow rule handles one, odd, and even counts", {
   make <- function(pos) {
     x <- data.frame(
       feature = paste0("f", 1:10), frequency = 10:1, score = 10:1,

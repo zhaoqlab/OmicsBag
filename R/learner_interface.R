@@ -1,12 +1,6 @@
-# Lightweight learner adapter for OmicsBag.
-#
-# The contract intentionally keeps the model-engine boundary small without
-# depending on a full external machine-learning framework. OmicsBag requires
-# fitting, prediction, and selected-feature extraction. Feature importance,
-# biological-prior support, OOB scoring, and internal CV are declared as
-# explicit learner capabilities.
+# Learner adapters and the glmnet implementation.
 
-.OMICSBAG_MIN_GLMNET_VERSION <- "4.1.0"
+.OMICSBAG_MIN_GLMNET_VERSION <- "4.1.10"
 
 .require_omicsbag_glmnet <- function() {
   if (!requireNamespace("glmnet", quietly = TRUE)) {
@@ -63,8 +57,7 @@
   do.call(glmnet::cv.glmnet, args)
 }
 
-# Package-private state used only to suppress a repeated compatibility warning.
-# Keeping it here avoids mutating the user's global options.
+# Package-local state for one-time compatibility warnings.
 .omicsbag_runtime_state <- new.env(parent = emptyenv())
 
 # Normalize learner multinomial probabilities to a sample-by-class matrix.
@@ -875,10 +868,7 @@ omicsbag_glmnet <- function(alpha = 1, lambda_type = "lambda.min",
     alpha <- if (is.null(control$alpha)) 1 else control$alpha
     cox_ties <- if (is.null(control$cox_ties)) "efron" else control$cox_ties
 
-    # A one-feature CEP panel is a legitimate selector output. glmnet/cv.glmnet
-    # may impose one-column restrictions, so for
-    # the package's primary binary-classification use case we use an explicit
-    # univariate logistic fallback rather than treating the panel as invalid.
+    # Use univariate logistic regression for single-feature binomial fits.
     if (ncol(x) == 1L && identical(family, "binomial")) {
       if (!is.null(penalty_factor) &&
           (length(penalty_factor) != 1L || !isTRUE(all.equal(as.numeric(penalty_factor), 1)))) {

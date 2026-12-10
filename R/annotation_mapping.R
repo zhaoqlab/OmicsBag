@@ -1,9 +1,4 @@
-# Unified feature-annotation interface for OmicsBag.
-#
-# Built-in human annotation is distributed by OmicsBagNetworkData.
-# User-supplied mappings use the same compact feature_mapping contract:
-# feature_id, omics_type, target_id, target_id_type (optional; default "auto").
-# Explicit target_id_type is recommended for user-supplied mappings.
+# Feature mapping and optional human annotation bundles.
 
 .omicsbag_annotation_cache <- new.env(parent = emptyenv())
 
@@ -12,7 +7,8 @@
                      package = "OmicsBagNetworkData")
   if (!nzchar(path) || !dir.exists(path)) {
     stop("Automatic network annotation requires the optional package ",
-         "'OmicsBagNetworkData'. Install it or supply a local annotation bundle.", call. = FALSE)
+         "'OmicsBagNetworkData'. Please install it from the project repository, ",
+         "or provide network_snapshots/feature_mapping manually.", call. = FALSE)
   }
   normalizePath(path, winslash = "/", mustWork = TRUE)
 }
@@ -26,7 +22,7 @@
   }
   raw <- raw[, 1:2, drop = FALSE]
   names(raw) <- c("key", "value")
-  # The two-column manifest may include a key/value header.
+  # Accept manifests with or without a key/value header.
   if (identical(tolower(raw$key[[1L]]), "key") &&
       identical(tolower(raw$value[[1L]]), "value")) {
     raw <- raw[-1L, , drop = FALSE]
@@ -273,8 +269,8 @@ load_annotation_bundle <- function(path = NULL, validate = TRUE) {
 #' Normalize common raw feature identifiers into the feature_mapping contract
 #'
 #' This is an interface helper only. It does not alter network scoring or
-#' identifier databases. Protein identifiers such as \code{SYMBOL|P12345},
-#' \code{P12345|SYMBOL}, and \code{sp|P12345|NAME} are reduced to the stable
+#' identifier databases. Protein identifiers such as code{SYMBOL|P12345},
+#' code{P12345|SYMBOL}, and code{sp|P12345|NAME} are reduced to the stable
 #' UniProt accession; other identifiers are retained and labelled for the
 #' normal annotation resolver.
 #'
@@ -284,10 +280,10 @@ load_annotation_bundle <- function(path = NULL, validate = TRUE) {
 #' @param target_id Optional replacement target IDs, one per feature.
 #' @param target_id_type Optional replacement target ID type, one per feature.
 #' @param protein_id_preference Candidate resolution order for protein blocks;
-#'   defaults to \code{c("uniprot", "symbol")}.
+#'   defaults to code{c("uniprot", "symbol")}.
 #' @param annotation_bundle Optional annotation bundle used to validate protein
 #'   candidates. The bundled human annotation is used when available.
-#' @return A data.frame suitable for the \code{feature_mapping} argument.
+#' @return A data.frame suitable for the code{feature_mapping} argument.
 #' @export
 normalize_feature_mapping <- function(feature_names, omics_type = NULL,
                                       omics_groups = NULL, target_id = NULL,
@@ -679,8 +675,7 @@ resolve_feature_mapping <- function(feature_names, omics_groups = NULL,
     mapping$canonical_entity_id[rows[matched]] <- ids[matched]
     mapping$mapping_status[rows[matched]] <- "mapped"
   }
-  # TCGA RNA and ASCAT CNV matrices use versioned Ensembl gene IDs. Resolve
-  # these directly against the canonical gene master in one vectorized pass.
+  # Resolve versioned Ensembl gene identifiers against the canonical gene table.
   auto_ensembl <- types != "MIRNA" & mapping$target_id_type == "auto" &
     grepl("^ENSG[0-9]+(\\.[0-9]+)?(_PAR_Y)?$", mapping$target_id, ignore.case = TRUE)
   if (any(auto_ensembl)) {
@@ -690,9 +685,7 @@ resolve_feature_mapping <- function(feature_names, omics_groups = NULL,
     mapping$canonical_entity_id[rows[matched]] <- ids[matched]
     mapping$mapping_status[rows[matched]] <- "mapped"
   }
-  # Ensembl-shaped identifiers have already been resolved (or conclusively
-  # found absent) against the canonical master; do not build a million-row xref
-  # index merely to re-check the few unmatched PAR/Y IDs.
+  # Use cross-reference lookup only for unresolved non-Ensembl identifiers.
   for (i in which(mapping$mapping_status == "unresolved" & !auto_ensembl)) {
     type <- types[[i]]
     target_type <- mapping$target_id_type[[i]]

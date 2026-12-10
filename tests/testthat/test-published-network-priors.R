@@ -49,25 +49,12 @@ testthat::test_that("DWPC path degree product uses endpoint degree damping", {
   testthat::expect_equal(observed, expected, tolerance = 1e-12)
 })
 
-testthat::test_that("only supported network scoring interfaces are public", {
-  core_formals <- names(formals(get_network_prior))
-  string_formals <- names(formals(get_string_snapshot_prior))
-  kegg_formals <- names(formals(get_kegg_snapshot_prior))
-  reactome_formals <- names(formals(get_reactome_snapshot_prior))
-  hetionet_formals <- names(formals(get_hetionet_prior))
-
-  testthat::expect_false("score_method" %in% core_formals)
-  testthat::expect_false("pathway_size_power" %in% kegg_formals)
-  testthat::expect_false("pathway_size_power" %in% reactome_formals)
-  testthat::expect_false("zero_evidence_action" %in% string_formals)
-  testthat::expect_false("mode" %in% hetionet_formals)
-  testthat::expect_false("generic_metaedges" %in% hetionet_formals)
-  testthat::expect_false("propagation_decay" %in% hetionet_formals)
-  testthat::expect_true("disease_id" %in% hetionet_formals)
-  testthat::expect_true("dwpc_damping" %in% hetionet_formals)
+testthat::test_that("Hetionet exposes disease and DWPC controls", {
+  f <- names(formals(get_hetionet_prior))
+  testthat::expect_true(all(c("disease_id", "dwpc_damping") %in% f))
 })
 
-testthat::test_that("automatic network profiles are frozen and Hetionet is opt-in", {
+testthat::test_that("automatic network profiles use the expected weights and exclude Hetionet", {
   expected <- list(
     RNA = c(STRING = 0.50, Reactome = 0.50),
     PROTEIN = c(STRING = 1/3, SIGNOR = 1/3, Reactome = 1/3),

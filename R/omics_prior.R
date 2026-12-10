@@ -48,15 +48,8 @@
 }
 
 
-# Internal helper: resolve the single public omics-block weighting interface.
-#
-# The mode is explicit and mutually exclusive:
-#   none        -> no omics-block weighting
-#   stabilized  -> built-in eligible-size correction, controlled by size_gamma
-#   custom      -> user-supplied omics_weights
-#
-# size_gamma is intentionally meaningful only for stabilized mode; explicitly
-# supplying it in another mode is rejected rather than silently ignored.
+# Resolve the mutually exclusive omics-block weighting modes.
+# size_gamma applies only to stabilized mode; omics_weights applies only to custom mode.
 .omicsbag_resolve_size_prior <- function(
     size_prior, size_gamma = 0.25, size_gamma_supplied = FALSE,
     omics_weights = NULL) {

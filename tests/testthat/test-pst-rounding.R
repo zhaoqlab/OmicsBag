@@ -32,3 +32,23 @@ testthat::test_that("PST pi uses only features selected at least once", {
   testthat::expect_equal(out$pi, (4 + 2) / (10 * 2))
   testthat::expect_equal(out$pvalue[3:4], c(1, 1))
 })
+
+testthat::test_that("PST selection uses adjusted PST values", {
+  x <- data.frame(
+    feature = c("A", "B", "C"),
+    frequency = c(10L, 8L, 1L),
+    score = c(10, 8, 1),
+    pst_p_adjust = c(0.01, 0.04, 0.5)
+  )
+  testthat::expect_identical(
+    omicsbag_selected_features(x, method = "PST"),
+    c("A", "B")
+  )
+})
+
+testthat::test_that("PST probabilities stay in the closed unit interval", {
+  out <- OmicsBag:::.oob_pst(c(0, 1, 0.5), bootstrap_replicates = 10,
+                             total_features = 3)
+  testthat::expect_true(all(is.finite(out$pvalue)))
+  testthat::expect_true(all(out$pvalue >= 0 & out$pvalue <= 1))
+})

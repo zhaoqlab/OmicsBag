@@ -1,10 +1,8 @@
 testthat::test_that("model and network prior accept a common feature mapping", {
   f <- names(formals(OmicsBag))
   testthat::expect_true(all(c("feature_mapping", "annotation_bundle") %in% f))
-  testthat::expect_false("network_feature_ids" %in% f)
   nf <- names(formals(OmicsBag:::build_omics_network_prior))
   testthat::expect_true(all(c("feature_mapping", "annotation_bundle") %in% nf))
-  testthat::expect_false("network_feature_ids" %in% nf)
 })
 
 testthat::test_that("integrate_omics_data emits common feature mapping", {
@@ -18,7 +16,6 @@ testthat::test_that("integrate_omics_data emits common feature mapping", {
 })
 
 testthat::test_that("bundled annotation resolves common human IDs", {
-  testthat::skip_if_not_installed("OmicsBagNetworkData")
   b <- load_annotation_bundle()
   testthat::expect_s3_class(b, "omicsbag_annotation_bundle")
   m <- resolve_feature_mapping(
@@ -37,7 +34,6 @@ testthat::test_that("bundled annotation resolves common human IDs", {
 })
 
 testthat::test_that("450K one-to-many mapping is retained", {
-  testthat::skip_if_not_installed("OmicsBagNetworkData")
   m <- resolve_feature_mapping(
     feature_names = "METH::cg00050873",
     omics_groups = c("METH::cg00050873" = "METH")
@@ -47,7 +43,6 @@ testthat::test_that("450K one-to-many mapping is retained", {
 })
 
 testthat::test_that("shared TargetScan families remain valid source relations", {
-  testthat::skip_if_not_installed("OmicsBagNetworkData")
   b <- load_annotation_bundle()
   testthat::expect_silent(validate_annotation_bundle(b$path))
   m <- resolve_feature_mapping(

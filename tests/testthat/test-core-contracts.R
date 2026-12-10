@@ -1,4 +1,4 @@
-testthat::test_that("binomial positive-class contract is strict", {
+testthat::test_that("binomial outcomes require a positive class", {
   prep <- .prepare_omicsbag_outcome
   y <- matrix(c("case", "control", "case", "control"), ncol = 1)
   testthat::expect_error(
@@ -25,10 +25,33 @@ testthat::test_that("filter returns valid column indices that map back to featur
   testthat::expect_true(all(colnames(x)[idx] %in% colnames(x)))
 })
 
-testthat::test_that("OOB weight transform returns zero rather than frequency fallback", {
+testthat::test_that("OOB weight transform returns zero for zero input weights", {
   w <- .omicsbag_transform_oob_weights(
     c(0, 0, 0), strategy = "shrink", valid = c(TRUE, TRUE, TRUE)
   )
   testthat::expect_equal(w, c(0, 0, 0))
   testthat::expect_null(attr(w, "oob_weight_fallback_type"))
+})
+
+testthat::test_that("OmicsBag exposes feature and network prior controls", {
+  f <- names(formals(OmicsBag))
+  testthat::expect_true(all(c(
+    "prior_features", "prior_feature_weight", "prior_weights",
+    "network_prior"
+  ) %in% f))
+})
+
+testthat::test_that("prior_features maps exact and integrated gene suffixes", {
+  x <- .omicsbag_user_feature_prior(
+    feature_names = c("RNA::TP53", "PROT::TP53", "RNA::KRAS", "METH::cg1"),
+    prior_features = c("TP53", "RNA::KRAS"),
+    prior_feature_weight = 1.25
+  )
+  testthat::expect_equal(unname(x$weights[c("RNA::TP53", "PROT::TP53", "RNA::KRAS")]),
+                         c(1.25, 1.25, 1.25))
+  testthat::expect_equal(unname(x$weights["METH::cg1"]), 1)
+  testthat::expect_setequal(
+    x$matched_features,
+    c("RNA::TP53", "PROT::TP53", "RNA::KRAS")
+  )
 })
