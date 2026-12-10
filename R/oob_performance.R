@@ -1,19 +1,4 @@
-# Calculate OOB performance metrics for model weighting
-#
-# Internal helper functions to calculate performance metrics on Out-of-Bag samples
-# for weighted voting in OmicsBag framework.
-#
-# @param y_oob Vector or matrix of OOB outcomes.
-# @param family Character string specifying the model family.
-# @param y_inbag In-bag outcomes used only to define null/reference predictions.
-# @param pred OOB predictions already produced by the active learner adapter.
-# @param oob_score_metric Binary-classification score: \code{"auc"} or \code{"brier"}.
-# @param oob_multiclass_metric Multinomial score: \code{"logloss"}, \code{"brier"}, or \code{"accuracy"}.
-# @param oob_min_class Minimum OOB count required per class.
-# @param oob_min_event Minimum number of OOB events required for Cox scoring.
-#
-# @return Numeric weight value (non-negative)
-#
+# OOB performance scores and aggregation weights.
 
 .validate_oob_positive_integer <- function(x, name) {
   if (!is.numeric(x) || length(x) != 1L || !is.finite(x) ||
@@ -53,7 +38,6 @@
     return(0.5)  # No discrimination possible
   }
 
-  # Rank predictions
   ranks <- rank(y_pred)
   auc <- (sum(ranks[y_true == 1]) - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
 
@@ -210,13 +194,7 @@
   .oob_weight_result(max(0, 1 - logloss / null_logloss), TRUE, "valid_score")
 }
 
-# Calculate OOB performance weight for a single bootstrap iteration
-#
-# @param y_oob Vector or matrix of OOB outcomes
-# @param family Character string specifying model family
-#
-# @return Numeric weight value (>= 0)
-#
+# Score one bootstrap fit; return a nonnegative weight with validity and failure-reason attributes.
 .omicsbag_oob_weight <- function(y_oob, family,
                                  y_inbag = NULL,
                                  pred,
@@ -335,7 +313,6 @@
       # Calculate deviance, including the y = 0 limit explicitly.
       dev <- .omicsbag_poisson_deviance(y_oob, pred_response)
 
-      # Null deviance
       if (is.null(y_inbag)) {
         return(.oob_weight_result(0, FALSE, "missing_inbag_outcome"))
       }
@@ -345,7 +322,6 @@
         rep(mean_y, length(y_oob))
       )
 
-      # Pseudo R-squared
       pseudo_r2 <- if (is.finite(null_dev) && null_dev > 0) {
         1 - dev / null_dev
       } else {

@@ -130,9 +130,7 @@ validate_annotation_bundle <- function(path = NULL) {
       stop("mirna_xref.tsv.gz must contain: ", paste(mx_req, collapse = ", "), ".",
            call. = FALSE)
     }
-    # TargetScan family is a many-miRNA-to-one-family source relation, not an
-    # input identifier resolver. Its shared family IDs are therefore valid and
-    # must not be classified as ambiguous identities.
+    # TargetScan family IDs represent valid many-to-one miRNA relations.
     mx_identity <- mx$xref_type != "targetscan_family"
     mx_amb <- toupper(as.character(mx$ambiguous[mx_identity])) %in% c("TRUE", "T", "1")
     mx_key <- paste(mx$xref_type[mx_identity], mx$xref_id[mx_identity], sep = "\r")
@@ -497,9 +495,7 @@ normalize_feature_mapping <- function(feature_names, omics_type = NULL,
 .omicsbag_auto_feature_mapping <- function(feature_names, groups, bundle) {
   feature_map <- bundle$feature_gene_map
   precursor_map <- bundle$mirna_precursor_map
-  # A 450K bundle has hundreds of thousands of probe-to-gene rows. Index once
-  # before iterating model features; repeatedly comparing every probe to the
-  # full table would make real methylation input effectively quadratic.
+  # Index probe-to-gene mappings once before resolving model features.
   feature_map_index <- NULL
   if (!is.null(feature_map) && nrow(feature_map)) {
     mapped <- !is.na(feature_map$canonical_gene_id) &
@@ -526,9 +522,7 @@ normalize_feature_mapping <- function(feature_names, omics_type = NULL,
     mirna_map_index <- split(seq_len(nrow(precursor_map)), precursor_map$feature_id)
   }
 
-  # The bundled feature map covers both Illumina 450K probes and TCGA
-  # RPPA peptide targets. Protein/RPPA rows remain distinct features while
-  # resolving to one or more canonical genes.
+  # Map 450K probes and TCGA RPPA targets to genes without merging assay features.
   meth <- block_types %in% c("METHYLATION", "PROTEIN", "PHOSPHOPROTEIN") &
     !is.null(feature_map_index)
   meth_indices <- which(meth)
@@ -742,9 +736,7 @@ resolve_feature_mapping <- function(feature_names, omics_groups = NULL,
   x <- x[x$xref_type == xref_type & !x$ambiguous &
            x$canonical_gene_id %in% canonical_ids, , drop = FALSE]
   if (!nrow(x)) return(data.frame(canonical_entity_id = character(), source_id = character()))
-  # Prefer explicitly primary cross-references. Human UniProt mappings then
-  # prefer the curated HGNC accession over the much larger UniProt isoform/
-  # TrEMBL expansion, avoiding artificial dilution of Reactome/SIGNOR coverage.
+  # Prefer primary cross-references and curated HGNC UniProt accessions over isoform/TrEMBL mappings.
   pick <- lapply(split(seq_len(nrow(x)), x$canonical_gene_id), function(idx) {
     z <- x[idx, , drop = FALSE]
     if ("is_primary" %in% names(z) && any(z$is_primary, na.rm = TRUE)) {

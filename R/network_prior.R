@@ -821,10 +821,7 @@ get_string_snapshot_prior <- function(
   adjusted_frequency <- frequency
   cap <- NA_real_
   if (!all(frequency == 1L)) {
-    # PADOG winsorizes gene frequencies above the 99th percentile before
-    # applying its bounded 1--2 specificity weight.  Do this unconditionally
-    # when the frequency distribution is non-degenerate; do not add an extra
-    # outlier test because that changes the published weighting rule.
+    # Winsorize non-degenerate gene frequencies at the 99th percentile before PADOG weighting.
     q99 <- as.numeric(stats::quantile(frequency, 0.99, names = FALSE, type = 7))
     adjusted_frequency[adjusted_frequency > q99] <- q99
     cap <- q99
@@ -1181,9 +1178,7 @@ get_signor_snapshot_prior <- function(
     x <- x[x$TYPEA == "protein" & x$TYPEB == "protein", , drop = FALSE]
   }
   if (!nrow(x)) stop("SIGNOR snapshot contains no eligible interactions.")
-  # SIGNOR SCORE is signed (sign encodes activation/inhibition).  The prior
-  # treats the magnitude as undirected interaction-evidence weight; using the
-  # absolute value also avoids rejecting valid negative scores.
+  # Use absolute SIGNOR scores as undirected interaction evidence, retaining inhibitory edges.
   raw_score <- as.character(x$SCORE)
   numeric_score <- suppressWarnings(as.numeric(raw_score))
   invalid_score <- is.na(numeric_score) | !is.finite(numeric_score)

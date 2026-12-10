@@ -656,9 +656,7 @@ utils::globalVariables(c(
   } else {
     as.matrix(out.mat[, outcome])
   }
-  # Encode outcomes before any family-specific reliability calculation.  In
-  # particular, Cox status may be a character/factor in colData and must not
-  # be passed through as.numeric() before .prepare_omicsbag_outcome().
+  # Encode outcomes before family-specific reliability checks, including Cox event labels.
   if (family != "cox" && is.null(colnames(out.mat))) {
     colnames(out.mat) <- paste0("D_", seq_len(ncol(out.mat)))
   }
@@ -775,8 +773,7 @@ utils::globalVariables(c(
     )
   }
 
-  # Retain enough assay features to satisfy the learner-declared minimum
-  # design size after unpenalized adjustment covariates are appended.
+  # Retain the minimum design size after adding unpenalized covariates.
   effective_filter_min_variables <- filter_min_features
   if (filter_method != "none") {
     covariate_count <- if (is.null(covariates)) 0L else ncol(covariates)
@@ -1039,10 +1036,7 @@ utils::globalVariables(c(
       feature_names = colnames(mat),
       control = learner_control
     )
-    # A learner may implement biological priors through penalty factors,
-    # learner-native control (for example feature/split sampling or feature
-    # scaling), or both.  Propagate the validated adapter control so non-penalty
-    # prior mechanisms are not silently dropped by the bootstrap/OOB workflow.
+    # Pass penalty factors and learner-specific prior controls to bootstrap fits.
     learner_control <- full_prior_application$control
     penalty_factor <- full_prior_application$penalty_factor
     if (!is.null(penalty_factor)) names(penalty_factor) <- colnames(mat)
@@ -1070,9 +1064,7 @@ utils::globalVariables(c(
     )
   }
 
-  # A training-wide fold assignment is needed only for optional global alpha
-  # tuning. Every bootstrap model fit below constructs its own unique-inbag CV
-  # folds, identically for frequency and OOB weighting.
+  # Use training-wide folds for global alpha tuning and in-bag folds for bootstrap fits.
   cv_foldid_original <- if (isTRUE(learner_capabilities$internal_cv) &&
                             !is.null(alpha_grid)) {
     if (!is.null(foldid)) foldid else .make_omicsbag_foldid(
@@ -1309,13 +1301,10 @@ utils::globalVariables(c(
       ))
     }
 
-    # A bootstrap call fits one model.  Parallelism is controlled by the
-    # outer bagging loop; keeping this inner step serial avoids nested workers.
+    # Keep inner model fitting serial when parallelizing bootstrap fits.
     selection <- boot.indiv()
 
-    # Calculate OOB weight if using performance-based weighting.  A zero score
-    # can be a valid below-random/low-skill model, so validity is tracked
-    # separately from the numeric score.
+    # Track OOB score validity separately from its value; zero can be a valid weight.
     oob_weight <- if (use_aggregation == "oob") 0 else 1
     oob_valid <- NA
     oob_failure_reason <- if (use_aggregation == "oob") "not_scored" else "not_applicable"
@@ -1449,9 +1438,7 @@ utils::globalVariables(c(
     }
 
     {
-      # Each call returns one observed-score vector. Outcome permutations call
-      # this function repeatedly with a permuted outcome and reuse the same
-      # bootstrap index list; no separate nested permutation branch is needed.
+      # Reuse bootstrap indices for each outcome permutation.
       if (aggregation == "frequency") {
         out.vec<-rep(0,length(marker_candidate))
         names(out.vec)<-marker_candidate
@@ -1503,9 +1490,7 @@ utils::globalVariables(c(
           }
         }
 
-        # Normalize by the retained OOB weights. If no positive OOB weight
-        # remains, the OOB denominator is undefined; retain the already
-        # computed ordinary frequency scores as an explicit fallback.
+        # Normalize by retained OOB weights; use Frequency if none are positive.
         sum_weights <- sum(all_weights)
         if (!is.finite(sum_weights) || sum_weights <= 0) {
           frequency_scores <- rep(0, length(marker_candidate))
@@ -1697,10 +1682,7 @@ utils::globalVariables(c(
       100 * min_bootstrap_fit_rate
     ), call. = FALSE)
   }
-  # Keep the bounded OOB weighted selection rate separate from the count-scale
-  # score used for ranking/CEP. The score is rate * valid-fit count;
-  # exposing the rate directly prevents downstream analyses from treating the
-  # scaled score as a probability while preserving all existing ranking logic.
+  # Store the weighted selection rate separately from its count-scale ranking score.
   if (aggregation == "oob") {
     res.df$weighted_selection_rate <- as.numeric(res.df$score) / fit_valid_count
   }
@@ -2415,10 +2397,7 @@ utils::globalVariables(c(
            call. = FALSE)
     }
 
-    # Derive the observed feature-selection rate from the fitted bagging run.
-    # PERT compares selection rates, not raw counts, because a failed
-    # bootstrap fit contributes no valid vote.  The same denominator is used
-    # for the observed run and every permutation.
+    # PERT compares observed and permuted selection rates using their valid-fit counts.
     observed_scores <- stats::setNames(as.numeric(res.df$frequency) /
                                   max(1L, fit_valid_count),
                                 as.character(res.df$feature))
@@ -2562,9 +2541,7 @@ utils::globalVariables(c(
           tail_fit_ok <- FALSE
         }
         pvalue.list[[i]] <- pmin(pmax(as.numeric(p.value), 0), 1)
-        # A discrete tie at the observed frequency is an expected reason to
-        # use the empirical inclusive tail, not evidence that more
-        # permutations will make a continuous GPD fit possible.
+        # Use the inclusive empirical tail for ties at the observed frequency.
         if (!tail_fit_ok &&
             !identical(fallback_reasons[[i]], "discrete_tie_at_observed")) {
           add.more <- TRUE
@@ -2686,8 +2663,7 @@ utils::globalVariables(c(
           "selection_method_requested='CEP' and selection_method_effective='PST'.",
           call. = FALSE
         )
-        # Switch only the cutoff operator. The already fitted bootstrap ensemble
-        # and active aggregation scores are reused without refitting.
+        # Reuse the fitted ensemble and scores for PST fallback.
         selection_method <- "PST"
         if (aggregation == "oob") {
           weighted_est <- .oob_pst(
@@ -2711,9 +2687,7 @@ utils::globalVariables(c(
         cep_status <- "elbow_detected"
         cep_chosen_position <- cep_selection$chosen_position
         cep_score_cutoff <- cep_selection$score_cutoff
-        # VSOLassoBag CEP semantics: select the ranked prefix strictly before
-        # the chosen elbow.  The elbow feature is the boundary, not a selected
-        # feature; score ties after the elbow therefore do not leak into panel.
+        # Select the ranked prefix before the elbow, excluding the elbow and subsequent ties.
         cep_selected_features <- cep_selection$selected_features
         if (length(cep_elbow_positions)>5){
           inform("INFO: >5 elbow points detected on curve, may need to use larger kneedle_sensitivity to get a more conservative result; also refer to the 'ObservedFreqCurve' plot for kneedle_sensitivity adjustment.",'\n')

@@ -74,9 +74,7 @@
       )
     }
     assign_group_folds <- function(group_ids) {
-      # Greedy largest-group-first assignment balances observation counts while
-      # keeping every group intact.  Stratified calls below apply the same
-      # rule within each outcome stratum.
+      # Assign intact groups largest-first to balance fold sizes within each stratum.
       ordered <- group_ids[order(
         vapply(group_indices[group_ids], length, integer(1)),
         decreasing = TRUE
@@ -94,8 +92,7 @@
     if (is.null(group_strata)) {
       group_fold <- assign_group_folds(seq_along(group_indices))
     } else {
-      # Every group belongs to exactly one majority stratum, so the per-stratum
-      # assignments never overlap and can be written directly by group.
+      # Assign folds separately within each group stratum.
       group_fold <- integer(length(group_indices))
       for (level in unique(group_strata)) {
         group_ids <- which(group_strata == level)
@@ -299,9 +296,7 @@
     index <- sample_indices[[bootstrap_id]]
     bootstrap_y <- response[index]
     if (family == "binomial" && length(unique(bootstrap_y)) < 2L) next
-    # Bootstrap duplicates inherit the fold of their source observation.
-    # This prevents the same patient/observation from crossing CV folds even
-    # when the caller did not provide an explicit grouping vector.
+    # Keep all bootstrap copies of each observation in the same CV fold.
     foldid <- source_foldid[index]
     if (length(unique(foldid)) < 3L) next
     for (candidate_alpha in candidate_alphas) {
@@ -332,9 +327,7 @@
       }
     }
   }
-  # Jaccard is defined only on paired bootstrap replicates for which every
-  # candidate produced a valid panel. Fit validity remains a separate
-  # diagnostic and must not turn a failed panel extraction into an empty set.
+  # Compute Jaccard on paired valid fits only; failed fits are not empty panels.
   common_valid <- which(rowSums(panel_valid) == ncol(panel_valid))
   do.call(rbind, lapply(names(feature_sets), function(key) {
     sets <- feature_sets[[key]][common_valid]
@@ -456,9 +449,7 @@
     )
   }
 
-  # Alpha-level CV-1SE rule. This is separate from glmnet's lambda.1se:
-  # lambda_type determines the operating point within each alpha, whereas
-  # this threshold compares CV errors across candidate alpha values.
+  # Apply the 1-SE rule across alpha values, independently of the within-alpha lambda rule.
   best_index <- valid[which.min(tuning$cv_error[valid])]
   threshold <- tuning$cv_error[best_index] + tuning$cv_se[best_index]
   eligible <- valid[tuning$cv_error[valid] <= threshold]

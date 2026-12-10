@@ -232,9 +232,7 @@
   values <- suppressWarnings(as.double(values))
   if (any(!is.finite(values))) stop("seed components must be finite.", call. = FALSE)
   modulus <- 2147483646
-  # An order-sensitive rolling hash keeps bootstrap/permutation/feature
-  # components distinct while avoiding integer overflow in long runs. Encode
-  # the sign explicitly so negative and positive components cannot collide.
+  # Use an order-sensitive rolling hash that encodes signs and avoids integer overflow.
   value <- 0
   for (component in values) {
     encoded <- (2 * (abs(component) %% modulus) +

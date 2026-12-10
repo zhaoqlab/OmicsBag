@@ -1,6 +1,5 @@
 ## Ref: https://doi.org/10.1109/ICDCSW.2011.20
 
-# VSOLassoBag-compatible adjacent-difference CEP for Frequency and OOB scores.
 
 .omicsbag_kneedle_input <- function(res) {
   score_col <- if (is.data.frame(res) && "score" %in% names(res)) {
@@ -194,14 +193,8 @@
   res
 }
 
-# Select the CEP panel from an already-sorted Kneedle result.
-#
-# VSOLassoBag defines the selected panel as the ranked prefix strictly before
-# the chosen elbow position (1:(candidate - 1)); the elbow feature itself is
-# the boundary and is not selected.  Using score >= elbow_score is not
-# equivalent when ties occur and also incorrectly includes the elbow feature.
-#
-# Select the middle elbow using ceiling(n / 2).
+# Select the ranked prefix strictly before the VSOLassoBag elbow, excluding subsequent ties.
+# For the middle elbow, use ceiling(n / 2).
 .omicsbag_cep_selection <- function(
     res, elbow_rule = c("middle", "first", "last")) {
   elbow_rule <- match.arg(elbow_rule)

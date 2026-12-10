@@ -188,12 +188,9 @@ omicsbag_network_defaults <- function(omics_type) {
 }
 
 .omicsbag_normalize_snapshot_dirs <- function(network_snapshots) {
-  # NULL means: use packaged human snapshots when available. A named explicit
-  # configuration overrides only its named sources, so an installed public
-  # data package can supply STRING while a user supplies a KEGG directory.
+  # Use packaged snapshots by default; named local paths override individual sources.
   if (is.null(network_snapshots)) return(.omicsbag_builtin_network_snapshots())
-  # An empty list is equivalent to no local snapshots. Let the caller produce
-  # the more informative source-availability error for manual built-in modes.
+  # Treat an empty list as no local snapshots.
   if (is.list(network_snapshots) && !length(network_snapshots)) return(list())
   if (is.character(network_snapshots) && !is.null(names(network_snapshots))) {
     network_snapshots <- as.list(network_snapshots)
@@ -266,9 +263,7 @@ omicsbag_network_defaults <- function(omics_type) {
 }
 
 .omicsbag_extract_network_coverage <- function(report) {
-  # Coverage gates are defined on the model-feature level.  Specialized
-  # adapters (notably METH) may also retain target-level diagnostics, so the
-  # explicit feature-level field must take precedence here.
+  # Apply coverage thresholds to model features, not mapped targets.
   fields <- c("feature_level_coverage", "evidence_coverage",
               "network_support_coverage", "id_coverage")
   for (field in fields) {
@@ -599,10 +594,7 @@ omicsbag_network_defaults <- function(omics_type) {
 #' @return Named feature-level prior weights, or a diagnostic list when
 #'   \code{return_report=TRUE}.
 #' @noRd
-# Methylation has many assay probes but built-in network sources are
-# gene-level. Score each distinct network target once, then broadcast the
-# mean target score back to probes. This preserves probe -> gene -> network
-# semantics while avoiding repeated scoring for every 450K probe.
+# Score distinct gene targets once and average their evidence back to methylation probes.
 .omicsbag_methylation_source_result <- function(source_map, block_features,
                                                 scorer, cache_dir = NULL,
                                                 cache_key = NULL,
@@ -646,9 +638,7 @@ omicsbag_network_defaults <- function(omics_type) {
       feature_has_score[feature] <- TRUE
     }
   }
-  # Aggregate raw evidence at feature level before applying the nonlinear
-  # bounded prior transform. Missing evidence remains NA and never becomes
-  # coverage merely because its final neutral weight is one.
+  # Aggregate evidence by model feature before the bounded transform; missing evidence does not count toward coverage.
   feature_scores <- stats::setNames(rep(NA_real_, length(block_features)), block_features)
   for (feature in unique(source_map$feature_id)) {
     ids <- unique(source_map$source_id[source_map$feature_id == feature])
@@ -1111,9 +1101,7 @@ build_omics_network_prior <- function(
       expansion <- .omicsbag_expand_source_mapping(block_features, source_map)
       expanded_features <- expansion$expanded_feature
       source_ids <- stats::setNames(expansion$source_id, expanded_features)
-      # Expansion makes one-to-many assay-feature mappings explicit. Duplicate
-      # canonical IDs are allowed at this temporary link level and are averaged
-      # back to one model feature after source scoring.
+      # Expand feature-to-target links for scoring and average back to model features.
       duplicate_action <- "allow"
 
       score_targets <- function(score_features, score_ids) {

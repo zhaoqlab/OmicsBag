@@ -26,8 +26,7 @@
     prob = pin,
     lower.tail = FALSE
   )
-  # Guard only floating-point spillover from the probability calculation;
-  # the statistical definition remains the inclusive binomial right tail.
+  # Clamp numerical spillover at probability bounds.
   pvalue.list <- .clamp_probability(pvalue.list, name = "PST p-value")
   return(list(pvalue=pvalue.list,pi=pin))
 }
