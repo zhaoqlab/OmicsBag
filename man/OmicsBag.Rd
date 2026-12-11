@@ -222,7 +222,9 @@ P-values are excluded from ranking and cutoffs.}
 
 \item{filter_max_features}{maximum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is Inf (not applied).}
 
-\item{filter_cox_ties}{Cox tie handling for the optional Cox pre-filter; one of \code{"efron"} or \code{"breslow"}.}
+\item{filter_cox_ties}{Cox tie handling for the optional Cox pre-filter
+(\code{survival::coxph}); one of \code{"efron"} or \code{"breslow"}.
+The glmnet learner has a separate \code{cox_ties} control.}
 
 \item{oob_weight_strategy}{character, transformation applied to raw OOB
 performance scores when \code{aggregation = "oob"} or \code{"both"}.

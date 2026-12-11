@@ -203,3 +203,29 @@ testthat::test_that("OmicsBag resolves data symbols from a caller wrapper", {
   fit <- wrapper(se)
   testthat::expect_s3_class(fit, "omicsbag_fit")
 })
+
+
+testthat::test_that("Cox fit settings distinguish requested and effective tie handling", {
+  set.seed(1007)
+  n <- 36L
+  x <- matrix(rnorm(4L * n), 4L, n,
+              dimnames = list(paste0("f", 1:4), paste0("s", seq_len(n))))
+  status <- rep(c(1L, 0L), length.out = n)
+  time <- rep(seq_len(n / 4L), each = 4L)
+  se <- SummarizedExperiment::SummarizedExperiment(
+    assays = list(x = x), colData = data.frame(time = time, status = status)
+  )
+  for (ties in c("efron", "breslow")) {
+    fit <- suppressWarnings(OmicsBag(
+      se, c("time", "status"), family = "cox",
+      learner = omicsbag_glmnet(cox_ties = ties),
+      bootstrap_replicates = 2L, bootstrap_indices = rep(list(seq_len(n)), 2L),
+      foldid = rep(1:3, length.out = n), selection_method = "PST",
+      plot = "none", seed = 1007, verbose = FALSE
+    ))
+    expected <- if ("cox.ties" %in% names(formals(glmnet::glmnet))) ties else "breslow"
+    testthat::expect_identical(fit$settings$glmnet_cox_ties_requested, ties)
+    testthat::expect_identical(fit$settings$glmnet_cox_ties_effective, expected)
+    testthat::expect_gt(fit$settings$valid_fit_count, 0L)
+  }
+})

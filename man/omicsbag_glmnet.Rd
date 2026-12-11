@@ -21,7 +21,10 @@ omicsbag_glmnet(
 \item{lambda_type}{Operating point, \code{"lambda.min"} (default) or
 \code{"lambda.1se"}.}
 
-\item{cox_ties}{Cox tie handling, \code{"efron"} or \code{"breslow"}.}
+\item{cox_ties}{Cox tie handling in the glmnet learner, \code{"efron"}
+(default) or \code{"breslow"}. glmnet versions without the
+\code{cox.ties} argument use Breslow and warn if Efron is requested.
+The optional Cox pre-filter has a separate \code{filter_cox_ties} argument.}
 
 \item{alpha_grid}{Optional candidate Elastic Net alpha values in \code{(0,1]}.
 When supplied, OmicsBag tunes alpha on the training data before bagging.}
@@ -43,6 +46,5 @@ An object of class \code{omicsbag_learner}.
 \description{
 Reference learner implementation backed by \code{glmnet::cv.glmnet}. It
 supports all currently implemented OmicsBag outcome families, OOB prediction,
-feature-prior penalty factors, alpha-grid tuning, and biological-prior
-strength CV.
+feature-prior penalty factors and training-only alpha-grid tuning.
 }

@@ -14,22 +14,23 @@ Description: Bootstrap-based feature selection for multi-omics data with a
     learner-adapter interface, Elastic Net/LASSO reference learner, optional
     out-of-bag performance weighting, omics block weights, biological network
     priors, human identifier harmonization supplied by an optional companion
-    data package, standardized external
-    feature mappings, generic user prior sources with TSV/CSV/JSON ingestion,
-    optional companion-package human network snapshots, and exploratory or
-    permutation-based selection inference. Optional public network resources
-    are distributed separately from <https://github.com/zhaoqlab/OmicsBag/releases>.
+    data package, standardized external feature mappings, generic user prior
+    sources with TSV/CSV/JSON ingestion, optional companion-package human
+    network snapshots, and exploratory or permutation-based selection
+    inference. The optional OmicsBagNetworkData package is distributed
+    separately as a source archive from
+    <https://github.com/zhaoqlab/OmicsBag/releases>.
 License: GPL-3
 URL: https://github.com/zhaoqlab/OmicsBag
 BugReports: https://github.com/zhaoqlab/OmicsBag/issues
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.3.0)
-Imports: methods, stats, utils, tools, grDevices, graphics, parallel,
-        glmnet (>= 4.1.10), SummarizedExperiment (>= 1.32.0),
-        survival (>= 3.5.0)
+Imports: glmnet (>= 4.1.10), SummarizedExperiment (>= 1.32.0),
+    survival (>= 3.5.0), methods, stats, utils, tools, grDevices, graphics,
+    parallel
 Suggests: digest, POT, testthat (>= 3.0.0), knitr, rmarkdown,
-        ggplot2 (>= 3.4.0), jsonlite (>= 1.8.0)
+    ggplot2 (>= 3.4.0), jsonlite (>= 1.8.0), OmicsBagNetworkData
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 NeedsCompilation: no

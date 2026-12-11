@@ -37,11 +37,10 @@ omicsbag_session_info <- function() {
     if (is.null(source_hash) || !nzchar(source_hash)) source_hash <- description$GithubSHA1
     if (is.null(source_hash) || !nzchar(source_hash)) source_hash <- NA_character_
   }
-  bioc_version <- if (requireNamespace("BiocVersion", quietly = TRUE)) {
-    as.character(utils::packageVersion("BiocVersion"))
-  } else {
-    NA_character_
-  }
+  bioc_version <- tryCatch(
+    as.character(utils::packageVersion("BiocVersion")),
+    error = function(e) NA_character_
+  )
   list(
     R_version = as.character(getRversion()),
     platform = R.version$platform,

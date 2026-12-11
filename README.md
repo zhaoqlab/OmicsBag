@@ -34,13 +34,16 @@ vignette("network-priors", package = "OmicsBag")
 
 ## Installation
 
-Use R 4.3 or later. The following commands target the GitHub release and build the HTML tutorials:
+Use R 4.3 or later. The following commands install the current GitHub main branch and build the HTML tutorials:
 
 ```r
 install.packages(c("BiocManager", "remotes", "knitr", "rmarkdown"))
 BiocManager::install("SummarizedExperiment")
-remotes::install_github("zhaoqlab/OmicsBag", ref = "v1.0.0", build_vignettes = TRUE)
+remotes::install_github("zhaoqlab/OmicsBag", ref = "main", build_vignettes = TRUE,
+                        dependencies = NA)
 ```
+
+For reproducible analyses, replace `main` with the exact commit SHA used in the study. The existing `v1.0.0` tag refers to the original release.
 
 Building the tutorials requires Pandoc. The main package includes the example CSVs. The optional network-data package is installed separately in [Network priors](#22-network-priors).
 
@@ -224,6 +227,12 @@ omicsbag_selected_features(survival_fit)
 With 20 bootstrap replicates and `seed = 1`, the reference run selected
 `MYC`. Cox results should be reproduced with the same R and `glmnet` versions,
 because tie-handling capabilities can differ between dependency versions.
+The glmnet learner requests Efron by default; glmnet 4.1-10 uses Breslow
+regardless of that request and emits a compatibility warning for Efron.
+Versions exposing `cox.ties` use the requested method. Check
+`survival_fit$settings$glmnet_cox_ties_requested` and
+`survival_fit$settings$glmnet_cox_ties_effective` to distinguish the two.
+The optional Cox pre-filter uses `filter_cox_ties` independently.
 
 For your own data, specify the follow-up time and event-status columns, in that order, through `outcome`. Set `cox_event` to the value in the status column that denotes an observed event, not the column name. For example, use `cox_event = 1` for 0/1 coding, `cox_event = "event"` for "censored"/"event", or `cox_event = "died"` for "alive"/"died" in an overall survival analysis. OmicsBag encodes the specified label as 1 (event) and the other status as 0 (no observed event). Use a consistent time unit and handle missing values in the selected outcome before fitting. Pass the same event label to the input check, for example `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`.
 

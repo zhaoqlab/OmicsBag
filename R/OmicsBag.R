@@ -1737,6 +1737,11 @@ utils::globalVariables(c(
     # Record the resolved glmnet parameters after optional tuning.
     glmnet_alpha_final = if (isTRUE(is_glmnet_learner)) as.numeric(alpha) else NULL,
     glmnet_lambda_type = if (isTRUE(is_glmnet_learner)) lambda_type else NULL,
+    glmnet_cox_ties_requested = if (family == "cox" && isTRUE(is_glmnet_learner))
+      glmnet_cox_ties else NULL,
+    glmnet_cox_ties_effective = if (family == "cox" && isTRUE(is_glmnet_learner)) {
+      if ("cox.ties" %in% names(formals(glmnet::glmnet))) glmnet_cox_ties else "breslow"
+    } else NULL,
     glmnet_alpha_tuned = if (isTRUE(is_glmnet_learner)) !is.null(alpha_grid) else NULL,
     alpha_stability_top_k_requested = if (isTRUE(is_glmnet_learner) &&
                                              !is.null(alpha_stability_top_k)) {
@@ -2696,10 +2701,10 @@ utils::globalVariables(c(
           x<-seq_len(nrow(res.df))
           markPoints<-which(res.df$elbow_point=="*")
           gg_cep <- ggplot2::ggplot(res.df) +
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",size=0.5)+
-                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",size=0.5)+
-                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",size=0.4)+
-                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",size=0.3) +
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=score),color="black",linewidth=0.5)+
+                  ggplot2::geom_line(ggplot2::aes(x=x,y=difference),color="red",linewidth=0.5)+
+                  ggplot2::geom_step(ggplot2::aes(x=x,y=threshold),color="#6666ff",linetype="twodash",linewidth=0.4)+
+                  ggplot2::geom_vline(xintercept=markPoints,color="#0000cc",linetype="dashed",linewidth=0.3) +
                   ggplot2::theme_bw() +
                   ggplot2::theme(axis.text.x  = ggplot2::element_text(angle=45, vjust = 0.9, hjust = 1)) +
                   ggplot2::xlab(if (use_oob_label) {
@@ -3274,7 +3279,9 @@ print.omicsbag_both_fit <- function(x, ...) {
 #' @param filter_rank_fraction if `filter_threshold_method` is "rank", retain the corresponding proportion of the original input features, rounded up with `ceiling()`. Default is 0.05.
 #' @param filter_min_features minimum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is -Inf (not applied).
 #' @param filter_max_features maximum important variables selected by filters. Useful when building a multi-feature cox model since cox model can only be built on limited variables. Default is Inf (not applied).
-#' @param filter_cox_ties Cox tie handling for the optional Cox pre-filter; one of \code{"efron"} or \code{"breslow"}.
+#' @param filter_cox_ties Cox tie handling for the optional Cox pre-filter
+#'   (\code{survival::coxph}); one of \code{"efron"} or \code{"breslow"}.
+#'   The glmnet learner has a separate \code{cox_ties} control.
 #' @param aggregation character, feature-score aggregation: "frequency" for
 #'   equal bootstrap voting, "oob" for OOB-performance-weighted voting, or
 #'   "both" to return both branches from one shared OOB-capable bootstrap

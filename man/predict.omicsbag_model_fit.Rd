@@ -1,15 +1,18 @@
 \name{predict.omicsbag_model_fit}
 \alias{predict.omicsbag_model_fit}
-\title{Predict from an OmicsBag model fit}
-\description{Public OmicsBag helper. The function validates its inputs and
-returns a documented vector, diagnostic object, or method result.}
+\title{Predict from a fitted OmicsBag learner model}
+\description{Predict on new samples using a fitted learner model.}
 \usage{
-\\method{predict}{omicsbag_model_fit}(object, newdata, ...)
+\method{predict}{omicsbag_model_fit}(object, newdata, ...)
 }
 \arguments{
-\item{object}{Argument for \code{predict.omicsbag_model_fit()}.}
-\item{newdata}{Argument for \code{predict.omicsbag_model_fit()}.}
-\item{...}{Argument for \code{predict.omicsbag_model_fit()}.}
+\item{object}{An \code{omicsbag_model_fit} returned by
+\code{omicsbag_learner_fit()}.}
+\item{newdata}{Finite numeric samples-by-features matrix with columns matching
+the training features.}
+\item{...}{Additional arguments passed to \code{omicsbag_learner_predict()},
+including \code{prediction_type}.}
 }
-\value{A result object appropriate to the selected helper or method.}
-\keyword{internal}
+\value{Standardized predictions: a numeric vector for scalar responses, a
+samples-by-classes matrix for multinomial outcomes, or a samples-by-responses
+matrix for mgaussian outcomes.}

@@ -47,7 +47,7 @@
           !isTRUE(.omicsbag_runtime_state$cox_ties_unsupported_warned)) {
         warning(
           "Installed glmnet does not expose cox.ties; requested '",
-          cox.ties, "' was not forwarded and glmnet's default tie handling is used.",
+          cox.ties, "' was not forwarded; glmnet uses Breslow tie handling.",
           call. = FALSE
         )
         .omicsbag_runtime_state$cox_ties_unsupported_warned <- TRUE
@@ -829,13 +829,15 @@ omicsbag_learner_feature_importance <- function(object) {
 #'
 #' Reference learner implementation backed by \code{glmnet::cv.glmnet}. It
 #' supports all currently implemented OmicsBag outcome families, OOB prediction,
-#' feature-prior penalty factors, alpha-grid tuning, and biological-prior
-#' strength CV.
+#' feature-prior penalty factors and training-only alpha-grid tuning.
 #'
 #' @param alpha Elastic Net mixing parameter in \code{(0, 1]}; 1 is LASSO.
 #' @param lambda_type Operating point, \code{"lambda.min"} (default) or
 #'   \code{"lambda.1se"}.
-#' @param cox_ties Cox tie handling, \code{"efron"} or \code{"breslow"}.
+#' @param cox_ties Cox tie handling in the glmnet learner, \code{"efron"}
+#'   (default) or \code{"breslow"}. glmnet versions without the
+#'   \code{cox.ties} argument use Breslow and warn if Efron is requested.
+#'   The optional Cox pre-filter has a separate \code{filter_cox_ties} argument.
 #' @param alpha_grid Optional candidate Elastic Net alpha values in \code{(0,1]}.
 #'   When supplied, OmicsBag tunes alpha on the training data before bagging.
 #' @param alpha_selection Alpha-grid selection rule: \code{"cv.1se"},

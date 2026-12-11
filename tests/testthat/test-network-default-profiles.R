@@ -28,7 +28,8 @@ testthat::test_that("public miRNA auto mode explains the TargetScan boundary", {
   testthat::expect_error(
     OmicsBag:::build_omics_network_prior(
       feature_names = "hsa-let-7a-5p", omics_type = "MIRNA",
-      network_mode = "auto"
+      network_mode = "auto", network_snapshots = list(),
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation")
     ),
     "does not bundle TargetScan"
   )
@@ -93,7 +94,8 @@ testthat::test_that("manual Hetionet disease id must select Hetionet", {
     OmicsBag:::build_omics_network_prior(
       feature_names = "TP53", omics_type = "RNA", network_mode = "manual",
       network_sources = "STRING", network_source_weights = c(STRING = 1),
-      hetionet_disease_id = "Disease::example"
+      hetionet_disease_id = "Disease::example", network_snapshots = list(),
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation")
     ),
     "Hetionet is not present"
   )
@@ -113,7 +115,8 @@ testthat::test_that("manual built-in source must have a readable snapshot", {
     OmicsBag:::build_omics_network_prior(
       feature_names = "TP53", omics_type = "RNA", network_mode = "manual",
       network_sources = "STRING", network_source_weights = c(STRING = 1),
-      network_snapshots = list()
+      network_snapshots = list(),
+      annotation_bundle = testthat::test_path("fixtures", "network", "annotation")
     ),
     "no readable snapshot"
   )

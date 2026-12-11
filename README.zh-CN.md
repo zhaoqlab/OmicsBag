@@ -34,13 +34,16 @@ vignette("network-priors", package = "OmicsBag")
 
 ## 安装
 
-使用 R 4.3 或更高版本。以下命令安装 GitHub 发布版本并构建 HTML 教程：
+使用 R 4.3 或更高版本。以下命令安装 GitHub 当前 main 分支并构建 HTML 教程：
 
 ```r
 install.packages(c("BiocManager", "remotes", "knitr", "rmarkdown"))
 BiocManager::install("SummarizedExperiment")
-remotes::install_github("zhaoqlab/OmicsBag", ref = "v1.0.0", build_vignettes = TRUE)
+remotes::install_github("zhaoqlab/OmicsBag", ref = "main", build_vignettes = TRUE,
+                        dependencies = NA)
 ```
+
+为确保分析可复现，可将 `main` 替换为研究实际使用的 Git 提交 SHA。现有 `v1.0.0` 标签对应最初的发布版本。
 
 构建教程需要 Pandoc。主软件包包含示例 CSV 文件。可选的网络数据包需单独安装，详见[网络先验](#22-网络先验)。
 
@@ -222,7 +225,7 @@ omicsbag_selected_features(survival_fit)
 ```
 
 在 20 次 Bootstrap、`seed = 1` 的参考运行中，最终筛选出 `MYC`。
-Cox 结果复现时应固定 R 和 `glmnet` 版本，因为不同依赖版本对 ties 的处理能力可能不同。
+Cox 结果复现时应固定 R 和 `glmnet` 版本，因为不同依赖版本对 ties 的处理能力可能不同。glmnet 学习器默认请求 Efron；glmnet 4.1-10 实际使用 Breslow，请求 Efron 时会给出兼容性警告。支持 `cox.ties` 的版本使用指定方法。通过 `survival_fit$settings$glmnet_cox_ties_requested` 和 `survival_fit$settings$glmnet_cox_ties_effective` 分别查看请求方法和实际方法。可选 Cox 预筛选的 `filter_cox_ties` 独立设置。
 
 使用自己的数据时，`outcome` 依次指定随访时间列和事件状态列，`cox_event` 指定状态列中代表事件发生的标签（而非列名）。例如，状态列使用 `0/1` 时可设置 `cox_event = 1`；使用 `"censored"/"event"` 时设置 `cox_event = "event"`；若总生存结局使用 `"alive"/"died"`，则设置 `cox_event = "died"`。软件将指定标签编码为事件（1），另一状态编码为未观察到事件（0）。随访时间单位应统一，拟合前请处理所选结局的缺失值。 预检使用相同的事件标签，例如 `omicsbag_preflight(se, c("os_time", "os_status"), family = "cox", cox_event = "died")`。
 
