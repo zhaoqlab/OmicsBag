@@ -250,7 +250,6 @@
     ## P-value ascending, then absolute effect size descending.
   }
   if (filter_method=="cox"){
-    # For cox filter, univariable cox regression is applied
     report <- cox_test(seq_len(nrow(mat)))
   }
 

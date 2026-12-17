@@ -1,3 +1,10 @@
+fit_aggregation_fixture <- function(expr) {
+  withCallingHandlers(expr, warning = function(w) {
+    if (grepl("^(one multinomial or binomial class has fewer than 8|frequency-PST P-values and adjusted values are exploratory|OOB reliability is low|No CEP elbow point was detected)",
+              conditionMessage(w))) invokeRestart("muffleWarning")
+  })
+}
+
 testthat::test_that("both frequency branch matches standalone frequency metadata", {
   testthat::skip_if_not_installed("glmnet")
   testthat::skip_if_not_installed("SummarizedExperiment")
@@ -22,9 +29,9 @@ testthat::test_that("both frequency branch matches standalone frequency metadata
     learner = OmicsBag::omicsbag_glmnet(alpha = 0.5),
     plot = "none", seed = 1002
   )
-  frequency <- do.call(OmicsBag::OmicsBag, common)
+  frequency <- fit_aggregation_fixture(do.call(OmicsBag::OmicsBag, common))
   common$aggregation <- "both"
-  both <- do.call(OmicsBag::OmicsBag, common)
+  both <- fit_aggregation_fixture(do.call(OmicsBag::OmicsBag, common))
   both_frequency <- both$frequency
   both_order <- match(frequency$results$feature,
                       both_frequency$results$feature)
@@ -74,9 +81,9 @@ testthat::test_that("both Frequency CEP records its own curve metadata", {
     learner = OmicsBag::omicsbag_glmnet(alpha = 0.5), plot = "none",
     seed = 1003
   )
-  standalone <- do.call(OmicsBag::OmicsBag, common)
+  standalone <- fit_aggregation_fixture(do.call(OmicsBag::OmicsBag, common))
   common$aggregation <- "both"
-  both <- do.call(OmicsBag::OmicsBag, common)$frequency
+  both <- fit_aggregation_fixture(do.call(OmicsBag::OmicsBag, common))$frequency
   testthat::expect_identical(
     both$settings$cep_chosen_elbow_position,
     standalone$settings$cep_chosen_elbow_position
@@ -146,8 +153,10 @@ testthat::test_that("both Frequency handles an all-zero score curve", {
     ),
     class = c("omicsbag_fit", "list")
   )
-  out <- OmicsBag:::.omicsbag_frequency_view_from_oob(
-    fit, selection_method_requested = "CEP"
+  testthat::expect_warning(
+    out <- OmicsBag:::.omicsbag_frequency_view_from_oob(
+      fit, selection_method_requested = "CEP"
+    ), "No positive Frequency score was available for CEP"
   )
   testthat::expect_true(out$settings$cutoff_fallback_used)
   testthat::expect_identical(

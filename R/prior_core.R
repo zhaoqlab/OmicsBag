@@ -212,7 +212,7 @@ combine_prior_weights <- function(..., weights = NULL, normalize = FALSE,
     function(x, w) log(x) * w, prior_list, weights
   )))
   if (rebound) {
-    # Re-centering is scale invariant, so a separate pre-normalization would be redundant.
+    # Re-centering is scale invariant.
     combined <- .center_bounded_prior(combined, final_lower, final_upper)
   } else if (normalize) {
     combined <- combined / mean(combined)

@@ -1,6 +1,8 @@
 ---
 title: "Getting started with OmicsBag"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    dev: pdf
 vignette: >
   %\VignetteIndexEntry{Getting started with OmicsBag}
   %\VignetteEngine{knitr::rmarkdown}
@@ -49,7 +51,8 @@ table(clinical$response)
 The 20 bootstrap draws keep this tutorial short. `positive_class` identifies which group counts as an event for binary scoring. Preflight checks the input before fitting.
 
 ```{r fit}
-omicsbag_preflight(se, outcome = "response", family = "binomial")
+preflight <- omicsbag_preflight(se, outcome = "response", family = "binomial", positive_class = "R")
+stopifnot(preflight$ok)
 single <- OmicsBag(
   se, outcome = "response", family = "binomial",
   positive_class = "R", bootstrap_replicates = 20, seed = 1

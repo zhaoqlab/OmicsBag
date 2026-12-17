@@ -56,9 +56,8 @@ omicsbag_session_info <- function() {
 #' Performs non-fitting validation of package availability, a
 #' SummarizedExperiment input, outcome encoding, bootstrap indices and an
 #' optional sample-level CV fold assignment.  It returns all detected problems
-#' together. Bootstrap index lengths assume full-size resampling. Cox time
-#' and status use the same outcome encoding as the model fit. Network-resource diagnostics
-#' remain available from \code{network_preflight()}.
+#' together. Outcome encoding and bootstrap sample sizes follow the model fit.
+#' Network-resource diagnostics are available from \code{network_preflight()}.
 #'
 #' @param data A SummarizedExperiment with features in rows and samples in
 #'   columns.
@@ -71,6 +70,9 @@ omicsbag_session_info <- function() {
 #' @param nfolds Requested CV fold count when \code{foldid} is absent.
 #' @param selection_method Selection method accepted by \code{OmicsBag()}.
 #' @param cox_event Original status label denoting an observed Cox event (default 1).
+#' @param positive_class Positive class label for binomial outcomes.
+#' @param bootstrap_sample_ratio Number of observations per bag relative to the original sample size.
+#' @param bootstrap_replace Whether bootstrap sampling uses replacement.
 #' @return A list with \code{ok}, \code{errors}, \code{warnings}, and session
 #'   metadata.  An empty error vector indicates that these checks passed.
 #' @export
@@ -79,11 +81,16 @@ omicsbag_preflight <- function(
     family = c("gaussian", "binomial", "poisson", "multinomial", "cox", "mgaussian"),
     learner = "glmnet", bootstrap_replicates = 1000L,
     bootstrap_indices = NULL, foldid = NULL, nfolds = 4L,
-    selection_method = c("CEP", "PST", "PERT"), cox_event = 1) {
+    selection_method = c("CEP", "PST", "PERT"), cox_event = 1,
+    positive_class = NULL, bootstrap_sample_ratio = 1, bootstrap_replace = TRUE) {
   errors <- character()
   warnings <- character()
   add_error <- function(expr) {
-    result <- tryCatch({ force(expr); NULL }, error = function(e) conditionMessage(e))
+    result <- tryCatch(withCallingHandlers({ force(expr); NULL },
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }), error = function(e) conditionMessage(e))
     if (!is.null(result)) errors <<- c(errors, result)
   }
   family <- tryCatch(match.arg(family), error = function(e) {
@@ -113,33 +120,62 @@ omicsbag_preflight <- function(
         anyDuplicated(colnames(data))) {
       errors <- c(errors, "Sample names must be non-missing and unique.")
     }
-    if (!is.character(outcome) || !length(outcome) || anyNA(outcome) ||
-        any(!nzchar(outcome)) || anyDuplicated(outcome) ||
-        any(!outcome %in% colnames(SummarizedExperiment::colData(data)))) {
+    valid_outcome <- is.character(outcome) && length(outcome) > 0L &&
+      !anyNA(outcome) && all(nzchar(outcome)) && !anyDuplicated(outcome) &&
+      all(outcome %in% colnames(SummarizedExperiment::colData(data)))
+    if (!valid_outcome) {
       errors <- c(errors, "outcome must name unique column(s) in colData(data).")
     }
     n <- ncol(data)
     add_error(.validate_omicsbag_integer(bootstrap_replicates, "bootstrap_replicates"))
     add_error(.validate_omicsbag_integer(nfolds, "nfolds", minimum = 3L))
     add_error(.validate_omicsbag_foldid(foldid, n = n, nfolds = nfolds))
-    if (!is.null(bootstrap_indices)) {
-      if (!is.list(bootstrap_indices) || length(bootstrap_indices) != bootstrap_replicates) {
-        errors <- c(errors, "bootstrap_indices must be a list with bootstrap_replicates elements.")
-      } else if (any(!vapply(bootstrap_indices, function(index) {
-        is.numeric(index) && length(index) == n && all(is.finite(index)) &&
-          all(index == as.integer(index)) && all(index >= 1L & index <= n)
-      }, logical(1)))) {
-        errors <- c(errors, "Each bootstrap index vector must contain one valid sample index per sample.")
+    sample_count <- NA_integer_
+    if (!is.numeric(bootstrap_sample_ratio) || length(bootstrap_sample_ratio) != 1L ||
+        !is.finite(bootstrap_sample_ratio) || bootstrap_sample_ratio <= 0) {
+      errors <- c(errors, "bootstrap_sample_ratio must be one finite positive number.")
+    } else {
+      count <- round(bootstrap_sample_ratio * n)
+      if (!is.finite(count) || count > .Machine$integer.max || count < 3L) {
+        errors <- c(errors, "bootstrap_sample_ratio must produce between three and the maximum integer number of in-bag observations.")
+      } else {
+        sample_count <- as.integer(count)
       }
     }
-    if (identical(family, "cox") && is.character(outcome) && length(outcome) &&
-        all(outcome %in% colnames(SummarizedExperiment::colData(data)))) {
-      add_error(.prepare_omicsbag_outcome(
-        SummarizedExperiment::colData(data)[, outcome, drop = FALSE],
-        family, cox_event = cox_event
-      ))
-    } else if (!is.na(family) && family != "cox" && !identical(cox_event, 1)) {
+    if (!is.logical(bootstrap_replace) || length(bootstrap_replace) != 1L ||
+        is.na(bootstrap_replace)) {
+      errors <- c(errors, "bootstrap_replace must be TRUE or FALSE.")
+    } else if (!bootstrap_replace && !is.na(sample_count) && sample_count >= n) {
+      errors <- c(errors, "Sampling without replacement requires fewer in-bag observations than original samples.")
+    }
+    if (identical(selection_method, "PERT") && !is.na(sample_count) && sample_count != n) {
+      errors <- c(errors, "PERT currently requires full-size resampling.")
+    }
+    if (!is.null(bootstrap_indices)) {
+      valid_replicates <- is.numeric(bootstrap_replicates) &&
+        length(bootstrap_replicates) == 1L && is.finite(bootstrap_replicates) &&
+        bootstrap_replicates >= 1L && bootstrap_replicates == floor(bootstrap_replicates)
+      if (!is.list(bootstrap_indices) || !valid_replicates ||
+          length(bootstrap_indices) != bootstrap_replicates) {
+        errors <- c(errors, "bootstrap_indices must be a list with bootstrap_replicates elements.")
+      } else if (any(!vapply(bootstrap_indices, function(index) {
+        is.numeric(index) && (is.na(sample_count) || length(index) == sample_count) &&
+          all(is.finite(index)) && all(index == floor(index)) &&
+          all(index >= 1L & index <= n) &&
+          (!identical(bootstrap_replace, FALSE) || !anyDuplicated(index))
+      }, logical(1)))) {
+        errors <- c(errors, "bootstrap_indices contain invalid sample indices or incorrect bag sizes.")
+      }
+    }
+    if (!is.na(family) && family != "cox" && !identical(cox_event, 1)) {
       errors <- c(errors, "cox_event is available only when family='cox'.")
+    }
+    if (valid_outcome && !is.na(family)) {
+      add_error({
+        out <- SummarizedExperiment::colData(data)[, outcome, drop = FALSE]
+        .prepare_omicsbag_outcome(out, family, positive_class = positive_class,
+          cox_event = if (family == "cox") cox_event else NULL)
+      })
     }
   }
   if (identical(learner, "glmnet") && !requireNamespace("glmnet", quietly = TRUE)) {
@@ -155,10 +191,7 @@ omicsbag_preflight <- function(
     if (inherits(control, "error")) {
       errors <- c(errors, conditionMessage(control))
     } else if (identical(learner_info$id, "glmnet")) {
-      # This validates alpha, lambda_type and stability top-k without fitting.
-      checked <- tryCatch(.validate_omicsbag_glmnet_control(control),
-                          error = function(e) e)
-      if (inherits(checked, "error")) errors <- c(errors, conditionMessage(checked))
+      add_error(.validate_omicsbag_glmnet_control(control))
     }
   }
   list(

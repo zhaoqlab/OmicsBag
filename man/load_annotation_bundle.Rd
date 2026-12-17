@@ -10,7 +10,7 @@ load_annotation_bundle(path = NULL, validate = TRUE)
 \item{path}{Annotation-bundle directory. NULL loads the bundled human v1
 annotation.}
 
-\item{validate}{Validate the bundle before loading.}
+\item{validate}{Validate the bundle before loading. Validated bundles are cached until their source files change.}
 }
 \value{
 A list containing manifest, genes, gene_xref, optional feature_gene_map,

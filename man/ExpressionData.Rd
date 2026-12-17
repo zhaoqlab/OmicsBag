@@ -23,6 +23,10 @@ ExpressionData
 \description{
 Simulated Example Data for OmicsBag Application
 }
+\source{
+Jiaqi Liang and Chaoye Wang, \pkg{VSOLassoBag} 0.99.0 (GPL-3).
+The simulated dataset is redistributed unchanged.
+}
 \examples{
 data("ExpressionData")
 }

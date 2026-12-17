@@ -57,3 +57,26 @@ testthat::test_that("shared TargetScan families remain valid source relations", 
   testthat::expect_true(nrow(source_map) == 1L)
   testthat::expect_true(nzchar(source_map$source_id[[1L]]))
 })
+
+testthat::test_that("annotation cache follows changes to bundle contents", {
+  path <- tempfile("annotation-")
+  dir.create(path)
+  on.exit(unlink(path, recursive = TRUE), add = TRUE)
+  manifest <- file.path(path, "manifest.tsv")
+  writeLines(c("bundle_schema_version\t1", "tax_id\t9606"), manifest)
+  write_gz <- function(x, name) {
+    con <- gzfile(file.path(path, name), "wt")
+    on.exit(close(con), add = TRUE)
+    utils::write.table(x, con, sep = "\t", row.names = FALSE, quote = FALSE)
+  }
+  write_gz(data.frame(canonical_gene_id = "g1", gene_symbol = "A", tax_id = 9606), "genes.tsv.gz")
+  write_gz(data.frame(canonical_gene_id = "g1", xref_type = "symbol", xref_id = "A", ambiguous = FALSE), "gene_xref.tsv.gz")
+  first <- load_annotation_bundle(path)
+  testthat::expect_identical(load_annotation_bundle(path), first)
+  write_gz(data.frame(canonical_gene_id = "g1", gene_symbol = "B", tax_id = 9606), "genes.tsv.gz")
+  testthat::expect_identical(load_annotation_bundle(path)$genes$gene_symbol, "B")
+  write_gz(data.frame(feature_id = "f1", canonical_gene_id = "g1", feature_type = "protein"), "feature_gene_map.tsv.gz")
+  testthat::expect_equal(nrow(load_annotation_bundle(path)$feature_gene_map), 1L)
+  unlink(file.path(path, "feature_gene_map.tsv.gz"))
+  testthat::expect_null(load_annotation_bundle(path)$feature_gene_map)
+})

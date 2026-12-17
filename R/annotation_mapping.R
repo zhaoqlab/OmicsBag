@@ -159,16 +159,22 @@ validate_annotation_bundle <- function(path = NULL) {
 #'
 #' @param path Annotation-bundle directory. NULL loads the bundled human v1
 #'   annotation.
-#' @param validate Validate the bundle before loading.
+#' @param validate Validate the bundle before loading. Validated bundles are
+#'   cached until their source files change.
 #' @return A list containing manifest, genes, gene_xref, optional feature_gene_map,
 #'   and optional mirna_xref tables.
 #' @export
 load_annotation_bundle <- function(path = NULL, validate = TRUE) {
   if (is.null(path)) path <- .omicsbag_builtin_annotation_dir()
   path <- normalizePath(path, winslash = "/", mustWork = TRUE)
-  cache_key <- path
-  if (exists(cache_key, envir = .omicsbag_annotation_cache, inherits = FALSE)) {
-    return(get(cache_key, envir = .omicsbag_annotation_cache, inherits = FALSE))
+  files <- file.path(path, c("manifest.tsv", "genes.tsv.gz", "gene_xref.tsv.gz",
+    "feature_gene_map.tsv.gz", "feature_gene_map_450k.tsv.gz", "feature_gene_map_rppa.tsv.gz",
+    "mirna_xref.tsv.gz", "mirna_precursor_to_mature_v22.tsv.gz"))
+  fingerprint <- tools::md5sum(files[file.exists(files)])
+  if (exists(path, envir = .omicsbag_annotation_cache, inherits = FALSE)) {
+    cached <- get(path, envir = .omicsbag_annotation_cache, inherits = FALSE)
+    if (identical(cached$fingerprint, fingerprint)) return(cached$bundle)
+    rm(list = path, envir = .omicsbag_annotation_cache)
   }
   if (isTRUE(validate)) validate_annotation_bundle(path)
   manifest <- .omicsbag_read_manifest(file.path(path, "manifest.tsv"))
@@ -212,7 +218,10 @@ load_annotation_bundle <- function(path = NULL, validate = TRUE) {
               gene_xref = xref, feature_gene_map = feature_map,
               mirna_xref = mirna, mirna_precursor_map = precursor_map)
   class(out) <- c("omicsbag_annotation_bundle", "list")
-  if (isTRUE(validate)) assign(cache_key, out, envir = .omicsbag_annotation_cache)
+  if (isTRUE(validate)) {
+    assign(path, list(fingerprint = fingerprint, bundle = out),
+           envir = .omicsbag_annotation_cache)
+  }
   out
 }
 

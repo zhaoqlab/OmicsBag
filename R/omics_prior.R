@@ -38,7 +38,6 @@
   groups
 }
 
-# Internal helper: validate stabilized-correction strength.
 .omicsbag_validate_size_gamma <- function(size_gamma) {
   if (!is.numeric(size_gamma) || length(size_gamma) != 1L ||
       !is.finite(size_gamma) || size_gamma < 0 || size_gamma > 1) {
@@ -110,7 +109,6 @@
   stats::setNames(as.numeric(weights), names(dimensions))
 }
 
-# Internal helper: expand block weights to feature-level prior weights.
 .omicsbag_size_prior_feature_weights <- function(
     feature_names, omics_groups, size_gamma = 0.25) {
   groups <- .omicsbag_prepare_omics_groups(

@@ -200,7 +200,11 @@ testthat::test_that("OmicsBag resolves data symbols from a caller wrapper", {
     OmicsBag(data = x, outcome = "y", bootstrap_replicates = 5,
              selection_method = "CEP", plot = "none")
   }
-  fit <- wrapper(se)
+  fit <- withCallingHandlers(wrapper(se), warning = function(w) {
+    if (grepl("^No CEP elbow point was detected", conditionMessage(w))) {
+      invokeRestart("muffleWarning")
+    }
+  })
   testthat::expect_s3_class(fit, "omicsbag_fit")
 })
 
@@ -228,4 +232,33 @@ testthat::test_that("Cox fit settings distinguish requested and effective tie ha
     testthat::expect_identical(fit$settings$glmnet_cox_ties_effective, expected)
     testthat::expect_gt(fit$settings$valid_fit_count, 0L)
   }
+})
+
+testthat::test_that("preflight validates outcome encoding and resampling settings", {
+  se <- load_expression_data_for_test()
+  n <- ncol(se)
+  rownames(se) <- paste0("f", seq_len(nrow(se)))
+  colnames(se) <- paste0("s", seq_len(n))
+  SummarizedExperiment::colData(se)$response <- rep(c("R", "NR"), length.out = n)
+  SummarizedExperiment::colData(se)$count <- rep(-1, n)
+  SummarizedExperiment::colData(se)$continuous <- rep(NA_real_, n)
+  testthat::expect_false(omicsbag_preflight(se, "response", "binomial")$ok)
+  testthat::expect_true(omicsbag_preflight(se, "response", "binomial", positive_class = "R")$ok)
+  testthat::expect_false(omicsbag_preflight(se, "response", "binomial", positive_class = "missing")$ok)
+  testthat::expect_false(omicsbag_preflight(se, "count", "poisson")$ok)
+  testthat::expect_false(omicsbag_preflight(se, "continuous", "gaussian")$ok)
+  testthat::expect_false(omicsbag_preflight(se, "response", "multinomial")$ok)
+  testthat::expect_false(omicsbag_preflight(se, "count", "mgaussian")$ok)
+  indices <- list(seq_len(round(n / 2)))
+  checked <- omicsbag_preflight(se, "response", "binomial", positive_class = "R",
+    bootstrap_replicates = 1L, bootstrap_indices = indices,
+    bootstrap_sample_ratio = 0.5, bootstrap_replace = FALSE,
+    foldid = rep(1:5, length.out = n), nfolds = 4L)
+  testthat::expect_true(checked$ok)
+  testthat::expect_match(paste(checked$warnings, collapse = " "), "defines 5 folds")
+  testthat::expect_false(omicsbag_preflight(se, "response", "binomial", positive_class = "R",
+    bootstrap_replicates = 1L, bootstrap_indices = indices)$ok)
+  testthat::expect_false(omicsbag_preflight(se, "response", "binomial", positive_class = "R",
+    bootstrap_replicates = 1L, bootstrap_indices = list(rep(1L, round(n / 2))),
+    bootstrap_sample_ratio = 0.5, bootstrap_replace = FALSE)$ok)
 })

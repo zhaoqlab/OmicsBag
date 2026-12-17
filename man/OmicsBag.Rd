@@ -205,7 +205,7 @@ auxiliary PDFs are saved in the same directory.}
 
 \item{filter_method}{the filter method applied to input matrix; default is
 `none` (no outcome-dependent pre-filter). Specific supported methods are
-"pearson", "spearman", "kendall" from \code{\link{cor.test}}, and
+"pearson", "spearman", "kendall" from \code{\link[stats]{cor.test}}, and
 "cox" from \code{\link[survival]{coxph}}. For Cox outcomes, only
 `filter_method = "cox"` is allowed; correlation filtering would discard
 censored observations. Correlation and Cox reports rank features by

@@ -14,6 +14,8 @@
 #' using a function derived from \code{coxed::sim.survdata} with a target
 #' right-censoring rate of 0.5.
 #'
+#' @source Jiaqi Liang and Chaoye Wang, \pkg{VSOLassoBag} 0.99.0 (GPL-3).
+#'   The simulated dataset is redistributed unchanged.
 #' @examples
 #' data("ExpressionData")
 "ExpressionData"

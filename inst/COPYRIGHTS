@@ -11,6 +11,10 @@ distributed under GPL-3; see the License field in DESCRIPTION.
 Affected OmicsBag components
 ----------------------------
 
+* data/ExpressionData.rda: unchanged simulated data from VSOLassoBag
+  0.99.0 by Jiaqi Liang and Chaoye Wang (GPL-3).
+  Source: https://github.com/likelet/VSOLassoBag
+  The dataset documentation has been adapted for OmicsBag.
 * R/simpleEstimation.R: adapted parametric selection-test interface and
   calculation. It adds input validation, the inclusive right-tail definition,
   numerical boundary checking, and OmicsBag result-column integration.
@@ -25,5 +29,4 @@ Affected OmicsBag components
 
 The original VSOLassoBag source archive used for provenance review is
 VSOLassoBag-master.tar.gz, version 0.99.0, dated 2022-11-10. Original authors
-retain copyright in their contributions. OmicsBag modifications are identified
-in the affected source files and in the provenance statements above.
+retain copyright in their contributions. The changes are summarized above.

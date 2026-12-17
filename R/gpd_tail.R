@@ -56,7 +56,6 @@
   output
 }
 
-# Internal POT availability check used by the GPD tail path.
 .require_pot <- function() {
   if (!requireNamespace("POT", quietly = TRUE)) {
     stop("The optional package 'POT' is required for fitting_method = 'mle'.",

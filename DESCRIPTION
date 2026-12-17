@@ -1,24 +1,23 @@
 Package: OmicsBag
 Type: Package
-Title: Bootstrap Feature Selection with Multi-Omics Priors and OOB
-        Weighting
+Title: Bootstrap Feature Selection for Single-Omics and Multi-Omics Data
 Version: 1.0.0
 Authors@R: c(
     person("Qi", "Zhao", role = c("aut", "cre"), email = "zhaoqi@sysucc.org.cn"),
     person("Hanlu", "Wei", role = "aut"),
-    person("Yihuan", "Li", role = "ctb"),
+    person("Yihuan", "Lin", role = "ctb"),
     person("Yulin", "Ye", role = "ctb"),
     person("Jiaqi", "Liang", role = "ctb", comment = "VSOLassoBag-derived components"),
     person("Chaoye", "Wang", role = "ctb", comment = "VSOLassoBag-derived components") )
-Description: Bootstrap-based feature selection for multi-omics data with a
-    learner-adapter interface, Elastic Net/LASSO reference learner, optional
-    out-of-bag performance weighting, omics block weights, biological network
-    priors, human identifier harmonization supplied by an optional companion
-    data package, standardized external feature mappings, generic user prior
-    sources with TSV/CSV/JSON ingestion, optional companion-package human
-    network snapshots, and exploratory or permutation-based selection
-    inference. The optional OmicsBagNetworkData package is distributed
-    separately as a source archive from
+Description: Selects candidate features across bootstrap samples for binary,
+    continuous and survival outcomes. Fits elastic net or lasso models using
+    'glmnet' or accepts a user-defined learner. Aggregates selection frequencies
+    with optional out-of-bag performance weights and supports block-size and
+    biological network priors. Extends the approach of Liang et al. (2023)
+    <doi:10.1016/j.jgg.2022.12.005>. Provides elbow detection, exploratory binomial
+    thresholds and permutation-based inference. Automatic human annotation
+    and network snapshots use the optional 'OmicsBagNetworkData' package,
+    distributed as a separate source archive at
     <https://github.com/zhaoqlab/OmicsBag/releases>.
 License: GPL-3
 URL: https://github.com/zhaoqlab/OmicsBag
@@ -30,7 +29,8 @@ Imports: glmnet (>= 4.1.10), SummarizedExperiment (>= 1.32.0),
     survival (>= 3.5.0), methods, stats, utils, tools, grDevices, graphics,
     parallel
 Suggests: digest, POT, testthat (>= 3.0.0), knitr, rmarkdown,
-    ggplot2 (>= 3.4.0), jsonlite (>= 1.8.0), OmicsBagNetworkData
+    ggplot2 (>= 3.4.0), jsonlite (>= 1.8.0)
+Enhances: OmicsBagNetworkData
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 NeedsCompilation: no

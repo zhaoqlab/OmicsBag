@@ -275,9 +275,7 @@
         }
         weight <- .omicsbag_brier_skill(y_oob, pred, y_inbag)
       } else {
-        # Binary classification: use AUC
         auc <- .omicsbag_auc(y_oob, pred)
-        # Weight = AUC - 0.5, set to 0 if AUC < 0.5 (worse than random)
         weight <- max(0, auc - 0.5)
       }
 
@@ -287,11 +285,9 @@
         return(.oob_weight_result(0, FALSE, "missing_inbag_outcome"))
       }
       regression_skill <- .omicsbag_regression_skill(y_oob, pred, y_inbag)
-      # Weight = max(0, R-squared) to ensure non-negative
       weight <- max(0, regression_skill)
 
     } else if (family == "cox") {
-      # Survival: use C-index
       if (!is.matrix(y_oob) || ncol(y_oob) != 2L ||
           sum(y_oob[, 2L] == 1) < oob_min_event) {
         return(.oob_weight_result(0, FALSE,
@@ -303,7 +299,6 @@
         return(.oob_weight_result(0, FALSE,
                                   "no_comparable_survival_pairs"))
       }
-      # Weight = C-index - 0.5
       weight <- max(0, cindex - 0.5)
 
     } else if (family == "poisson") {
@@ -339,35 +334,33 @@
       ))
 
     } else if (family == "mgaussian") {
-      # Multi-response regression: average response-level R2.
-      {
-        # Some engines return a singleton third dimension for multi-response
-        # predictions; reduce it to samples x responses before scoring.
-        pred_dims <- dim(pred)
-        if (length(pred_dims) == 3L && pred_dims[3L] == 1L) {
-          pred <- pred[, , 1L, drop = FALSE]
-          dim(pred) <- pred_dims[1:2]
-        } else {
-          pred <- as.matrix(pred)
-        }
-        if (nrow(pred) != nrow(y_oob) && ncol(pred) == nrow(y_oob)) {
-          pred <- t(pred)
-        }
-        if (nrow(pred) != nrow(y_oob) || ncol(pred) != ncol(y_oob)) {
-          return(.oob_weight_result(0, FALSE, "prediction_dimension_mismatch"))
-        }
-        if (is.null(y_inbag) || !is.matrix(y_inbag) ||
-            ncol(y_inbag) != ncol(y_oob)) {
-          return(.oob_weight_result(0, FALSE, "inbag_dimension_mismatch"))
-        }
-        regression_skill_values <- numeric(ncol(y_oob))
-        for (k in seq_len(ncol(y_oob))) {
-          regression_skill_values[k] <- .omicsbag_regression_skill(
-            y_oob[, k], pred[, k], y_inbag[, k]
-          )
-        }
-        weight <- max(0, mean(regression_skill_values))
+      # Average predictive skill across responses.
+      # Some engines return a singleton third dimension for multi-response
+      # predictions; reduce it to samples x responses before scoring.
+      pred_dims <- dim(pred)
+      if (length(pred_dims) == 3L && pred_dims[3L] == 1L) {
+        pred <- pred[, , 1L, drop = FALSE]
+        dim(pred) <- pred_dims[1:2]
+      } else {
+        pred <- as.matrix(pred)
       }
+      if (nrow(pred) != nrow(y_oob) && ncol(pred) == nrow(y_oob)) {
+        pred <- t(pred)
+      }
+      if (nrow(pred) != nrow(y_oob) || ncol(pred) != ncol(y_oob)) {
+        return(.oob_weight_result(0, FALSE, "prediction_dimension_mismatch"))
+      }
+      if (is.null(y_inbag) || !is.matrix(y_inbag) ||
+          ncol(y_inbag) != ncol(y_oob)) {
+        return(.oob_weight_result(0, FALSE, "inbag_dimension_mismatch"))
+      }
+      regression_skill_values <- numeric(ncol(y_oob))
+      for (k in seq_len(ncol(y_oob))) {
+        regression_skill_values[k] <- .omicsbag_regression_skill(
+          y_oob[, k], pred[, k], y_inbag[, k]
+        )
+      }
+      weight <- max(0, mean(regression_skill_values))
 
     } else {
       stop(sprintf("Unsupported OOB family: '%s'", family))

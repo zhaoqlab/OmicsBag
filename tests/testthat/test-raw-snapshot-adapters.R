@@ -76,12 +76,23 @@ testthat::test_that("Hetionet v1 TSV raw files are accepted", {
   )
   close(edge_path)
 
-  result <- OmicsBag:::get_hetionet_prior(
+  seen <- character()
+  result <- withCallingHandlers(OmicsBag:::get_hetionet_prior(
     feature_names = c("TP53", "EGFR"),
     hetionet_dir = root,
     disease_id = "Disease::DOID:123",
     return_report = TRUE
-  )
+  ), warning = function(w) {
+    msg <- conditionMessage(w)
+    if (grepl("^Hetionet (direct|gene) metaedge", msg)) {
+      seen <<- c(seen, msg)
+      invokeRestart("muffleWarning")
+    }
+  })
+  testthat::expect_setequal(seen, c(
+    "Hetionet direct metaedge(s) absent and skipped: DdG, DuG",
+    "Hetionet gene metaedge(s) absent and skipped: GcG"
+  ))
 
   testthat::expect_true(all(result$mapping$id_mapped))
   testthat::expect_true(all(is.finite(result$weights)))

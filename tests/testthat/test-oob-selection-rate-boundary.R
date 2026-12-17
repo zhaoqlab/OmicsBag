@@ -20,18 +20,20 @@ testthat::test_that("zero OOB weights fall back to Frequency ranking", {
   testthat::skip_if_not_installed("SummarizedExperiment")
   data("ExpressionData", package = "OmicsBag")
   fit <- NULL
-  testthat::expect_warning(
-    fit <- OmicsBag::OmicsBag(
-      data = ExpressionData,
-      outcome = "label",
-      family = "binomial",
-      aggregation = "oob",
-      bootstrap_replicates = 3L,
-      oob_min_class = 1000L,
-      seed = 1007L
-    ),
-    "returning ordinary Frequency aggregation"
-  )
+  seen <- character()
+  fit <- withCallingHandlers(OmicsBag::OmicsBag(
+    data = ExpressionData, outcome = "label", family = "binomial",
+    aggregation = "oob", bootstrap_replicates = 3L,
+    oob_min_class = 1000L, seed = 1007L
+  ), warning = function(w) {
+    msg <- conditionMessage(w)
+    if (grepl("^The expected OOB sample size|returning ordinary Frequency aggregation", msg)) {
+      seen <<- c(seen, msg)
+      invokeRestart("muffleWarning")
+    }
+  })
+  testthat::expect_true(any(grepl("^The expected OOB sample size", seen)))
+  testthat::expect_true(any(grepl("returning ordinary Frequency aggregation", seen)))
   testthat::expect_identical(fit$settings$aggregation_requested, "oob")
   testthat::expect_identical(fit$settings$aggregation, "frequency")
   testthat::expect_true(fit$settings$aggregation_fallback_used)
